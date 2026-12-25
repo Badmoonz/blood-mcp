@@ -6,7 +6,7 @@ Package {
         Dep { name: "http.tls", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep {
             name: "jose",
-            source: .Git { url: "https://github.com/jamesward/blood-jwt", branch: "main" },
+            source: .Git { url: "https://github.com/Badmoonz/blood-jwt", branch: "main" },
             caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler],
         }
         Dep { name: "yaml", source: .Blood }
