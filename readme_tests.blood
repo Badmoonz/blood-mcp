@@ -405,7 +405,7 @@ priv layer SiteLive: readme.Site {
 /// The site's routes, on each reactor thread.
 priv layer SiteRoutes: mcp.Routes needs { mcp.Features, mcp.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     fn serve(r: mcp.Reactor) {
-        provide { SiteLive, readme.Site.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcp.serve_reactor(r) }
+        provide { SiteLive, readme.Site.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcp.serve_reactor(r) }
     }
 }
 
@@ -443,5 +443,21 @@ test "readme: MCP mounted at a site's root shares GET / with its page" {
         // MCP's: a stream needs a session.
         assert stream.starts_with("HTTP/1.1 400")
         assert call.starts_with("HTTP/1.1 400")
+    }
+}
+
+priv layer Teams: mcp.Servers {
+    fn server(base: mcp.Server, req: mcp.ServerRequest) -> mcp.Server fails { mcp.Refusal } {
+        if req.path != "/teams/red" { fail mcp.Refusal { status: 404, message: "no such team" } }
+        mcp.Server { instructions: "Red team's server", ..base.clone() }
+    }
+}
+
+test "readme: a server for each path" {
+    provide { Teams } {
+        let base = mcp.Server { info: mcp.Implementation { name: "teams", version: "1" } }
+        let red = mcp.Servers.server(base, mcp.ServerRequest { path: "/teams/red", query: "", headers: [] })?
+        assert red.instructions == "Red team's server"
+        assert (try mcp.Servers.server(base, mcp.ServerRequest { path: "/teams/x", query: "", headers: [] })).is_err()
     }
 }
