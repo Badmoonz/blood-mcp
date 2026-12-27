@@ -3,35 +3,29 @@
 /// `resultType` and the server's identity, list and read results carry caching hints, and a
 /// handler that needs input answers with an `InputRequiredResult` (see `mrtr.blood`).
 ///
-/// A server speaks both revisions at once: `mcp.is_modern` tells them apart per request.
-namespace mcp
-
-/// The stateless revision.
-pub const mcp.MODERN_VERSION: str = "2026-07-28"
+/// A server speaks both revisions at once: `mcpx.is_modern` tells them apart per request.
+namespace mcpx
 
 /// Every revision this server speaks, newest first.
-pub fn mcp.supported_versions() -> Vec<str> {
-    ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"]
+pub fn mcpx.supported_versions() -> Vec<str> {
+    [mcp.Version.V2026_07_28.to_str(), mcp.Version.V2025_11_25.to_str(), mcp.Version.V2025_06_18.to_str(), ASSUMED_VERSION]
 }
-
-/// The revisions a stateless request may name.
-pub fn mcp.modern_versions() -> Vec<str> { ["2026-07-28"] }
 
 /// Whether `msg` is a 2026-07-28 request: it names a method only that revision has, or its
 /// `_meta` carries the revision's keys. `header` is the `MCP-Protocol-Version` header (`""`
 /// on stdio): a version the `initialize` revisions don't know also selects this one.
-pub fn mcp.is_modern(msg: mcp.Incoming, header: str) -> bool {
+pub fn mcpx.is_modern(msg: mcpx.Incoming, header: str) -> bool {
     if msg.method == "server/discover" || msg.method == "subscriptions/listen" { return true }
     if msg.params.get_view("_meta") is .Some(meta) {
         if meta.get_view("io.modelcontextprotocol/protocolVersion").is_some() || meta.get_view("io.modelcontextprotocol/clientCapabilities").is_some() {
             return true
         }
     }
-    !header.is_empty() && !mcp.supports_version(header)
+    !header.is_empty() && !mcpx.supports_version(header)
 }
 
 /// What a stateless request's `_meta` says.
-pub struct mcp.RequestMeta {
+pub struct mcpx.RequestMeta {
     pub version: str
     /// The client's capabilities, as JSON text.
     pub capabilities: str
@@ -44,39 +38,38 @@ pub struct mcp.RequestMeta {
 
 /// `msg`'s `_meta`, checked: it must name a protocol version and the client's capabilities, or
 /// the request fails `INVALID_PARAMS` (HTTP 400).
-pub fn mcp.request_meta(msg: mcp.Incoming) -> mcp.RequestMeta fails { mcp.RpcError } {
-    let meta = msg.params.get_view("_meta") ?? fail mcp.RpcError.invalid_params("_meta is required: it must carry io.modelcontextprotocol/protocolVersion and io.modelcontextprotocol/clientCapabilities")
-    let version = (meta.get_view("io.modelcontextprotocol/protocolVersion") ?? std.json.Value.Null).as_str() ?? fail mcp.RpcError.invalid_params("_meta.io.modelcontextprotocol/protocolVersion is required")
-    let caps = meta.get_view("io.modelcontextprotocol/clientCapabilities") ?? fail mcp.RpcError.invalid_params("_meta.io.modelcontextprotocol/clientCapabilities is required")
-    if !caps.is_object() { fail mcp.RpcError.invalid_params("_meta.io.modelcontextprotocol/clientCapabilities must be an object") }
+pub fn mcpx.request_meta(msg: mcpx.Incoming) -> mcpx.RequestMeta fails { jsonrpc.RpcError } {
+    let meta = msg.params.get_view("_meta") ?? fail jsonrpc.RpcError.invalid_params("_meta is required: it must carry io.modelcontextprotocol/protocolVersion and io.modelcontextprotocol/clientCapabilities")
+    let version = (meta.get_view("io.modelcontextprotocol/protocolVersion") ?? std.json.Value.Null).as_str() ?? fail jsonrpc.RpcError.invalid_params("_meta.io.modelcontextprotocol/protocolVersion is required")
+    let caps = meta.get_view("io.modelcontextprotocol/clientCapabilities") ?? fail jsonrpc.RpcError.invalid_params("_meta.io.modelcontextprotocol/clientCapabilities is required")
+    if !caps.is_object() { fail jsonrpc.RpcError.invalid_params("_meta.io.modelcontextprotocol/clientCapabilities must be an object") }
     let level = (meta.get_view("io.modelcontextprotocol/logLevel") ?? std.json.Value.Null).as_str() ?? ""
     let info = meta.get_view("io.modelcontextprotocol/clientInfo") ?? std.json.Value.Null
     let name = (info.get_view("name") ?? std.json.Value.Null).as_str() ?? ""
-    mcp.RequestMeta { version, capabilities: caps.encode(), log_level: level, client_name: name }
+    mcpx.RequestMeta { version, capabilities: caps.encode(), log_level: level, client_name: name }
 }
 
 /// Fails `UNSUPPORTED_PROTOCOL_VERSION` with the supported versions when `version` isn't one a
 /// stateless request may name.
-pub fn mcp.check_version(version: str) fails { mcp.RpcError } {
-    let ok = mcp.modern_versions()
-    if ok.contains(version) { return }
-    let list = ok.map { v => std.json.encode(v) }
-    fail mcp.RpcError {
-        code: mcp.UNSUPPORTED_PROTOCOL_VERSION,
+pub fn mcpx.check_version(version: str) fails { jsonrpc.RpcError } {
+    if mcp.Version.parse(version) is .Some(v) && v.era() is .Modern { return }
+    let supported = "[${std.json.encode(mcp.Version.V2026_07_28.to_str())}]"
+    fail jsonrpc.RpcError {
+        code: mcp.ERROR_UNSUPPORTED_PROTOCOL_VERSION,
         message: "Unsupported protocol version: ${version}",
-        data: "{\"supported\":[${std.text.join(list, ",")}],\"requested\":${std.json.encode(version)}}",
+        data: .Some("{\"supported\":${supported},\"requested\":${std.json.encode(version)}}"),
     }
 }
 
 /// The HTTP status for a stateless request's error response.
-pub fn mcp.status_for(code: i64) -> u16 {
-    if code == mcp.METHOD_NOT_FOUND { return 404 }
-    if code == mcp.HEADER_MISMATCH || code == mcp.MISSING_REQUIRED_CLIENT_CAPABILITY || code == mcp.UNSUPPORTED_PROTOCOL_VERSION { return 400 }
+pub fn mcpx.status_for(code: i32) -> u16 {
+    if code == jsonrpc.ERR_METHOD_NOT_FOUND { return 404 }
+    if code == mcpx.HEADER_MISMATCH || code == mcpx.MISSING_REQUIRED_CLIENT_CAPABILITY || code == mcp.ERROR_UNSUPPORTED_PROTOCOL_VERSION { return 400 }
     200
 }
 
 /// What a stateless request gets back: the response, and the HTTP status that goes with it.
-pub struct mcp.ModernReply {
+pub struct mcpx.ModernReply {
     pub status: u16
     pub body: str
 }
@@ -85,17 +78,17 @@ pub struct mcp.ModernReply {
 /// and `check_version`). The handler's messages go out on `stream`.
 ///
 /// A status of `0` means the response already went out: the request became a task.
-pub fn mcp.handle_modern(server: mcp.Server, stream: u64, msg: mcp.Incoming, meta: mcp.RequestMeta) -> mcp.ModernReply needs { mcp.Features, std.sys.Clock } {
-    let r = try mcp.modern_result(server, stream, msg, meta)
-    if stream > 0 && mcp.Sessions.replied(stream) { return mcp.ModernReply { status: 0, body: "" } }
+pub fn mcpx.handle_modern(server: mcpx.Server, stream: u64, msg: mcpx.Incoming, meta: mcpx.RequestMeta) -> mcpx.ModernReply needs { mcpx.Features, std.sys.Clock } {
+    let r = try mcpx.modern_result(server, stream, msg, meta)
+    if stream > 0 && mcpx.Sessions.replied(stream) { return mcpx.ModernReply { status: 0, body: "" } }
     match r {
-        .Ok(text) => mcp.ModernReply { status: 200, body: mcp.result_response(msg.id, text) },
-        .Err(e) => mcp.ModernReply { status: mcp.status_for(e.code), body: mcp.error_response(msg.id, e) },
+        .Ok(text) => mcpx.ModernReply { status: 200, body: mcpx.result_response(msg.id, text) },
+        .Err(e) => mcpx.ModernReply { status: mcpx.status_for(e.code), body: mcpx.error_response(msg.id, e) },
     }
 }
 
 /// Which methods only a capability makes available.
-priv fn mcp.method_capability(method: str) -> str {
+priv fn mcpx.method_capability(method: str) -> str {
     if method.starts_with("tools/") { return "tools" }
     if method.starts_with("prompts/") { return "prompts" }
     if method.starts_with("resources/") { return "resources" }
@@ -104,7 +97,7 @@ priv fn mcp.method_capability(method: str) -> str {
 }
 
 /// The methods a stateless request may call.
-priv fn mcp.modern_method(method: str) -> bool {
+priv fn mcpx.modern_method(method: str) -> bool {
     method == "server/discover" || method == "tools/list" || method == "tools/call"
         || method == "resources/list" || method == "resources/templates/list" || method == "resources/read"
         || method == "prompts/list" || method == "prompts/get" || method == "completion/complete"
@@ -114,46 +107,46 @@ priv fn mcp.modern_method(method: str) -> bool {
 }
 
 /// The methods whose results carry caching hints.
-priv fn mcp.cacheable(method: str) -> bool {
+priv fn mcpx.cacheable(method: str) -> bool {
     method == "server/discover" || method == "tools/list" || method == "prompts/list"
         || method == "resources/list" || method == "resources/templates/list" || method == "resources/read"
         || method == "skills/list" || method == "skills/get" || method == "resources/directory/read"
 }
 
 /// The methods that may answer with an `InputRequiredResult`.
-priv fn mcp.may_ask(method: str) -> bool {
+priv fn mcpx.may_ask(method: str) -> bool {
     method == "tools/call" || method == "prompts/get" || method == "resources/read"
 }
 
-priv fn mcp.modern_result(server: mcp.Server, stream: u64, msg: mcp.Incoming, meta: mcp.RequestMeta) -> str needs { mcp.Features, std.sys.Clock } fails { mcp.RpcError } {
+priv fn mcpx.modern_result(server: mcpx.Server, stream: u64, msg: mcpx.Incoming, meta: mcpx.RequestMeta) -> str needs { mcpx.Features, std.sys.Clock } fails { jsonrpc.RpcError } {
     let method = msg.method
-    if !mcp.modern_method(method) { fail mcp.RpcError { code: mcp.METHOD_NOT_FOUND, message: "Method not found: ${method}" } }
-    if method.starts_with("tasks/") && !server.tasks { fail mcp.RpcError { code: mcp.METHOD_NOT_FOUND, message: "Method not found: ${method}" } }
-    if method.starts_with("events/") && mcp.Events.list().is_empty() { fail mcp.RpcError { code: mcp.METHOD_NOT_FOUND, message: "Method not found: ${method}" } }
-    let needed = mcp.method_capability(method)
+    if !mcpx.modern_method(method) { fail jsonrpc.RpcError.method_not_found_name(method) }
+    if method.starts_with("tasks/") && !server.tasks { fail jsonrpc.RpcError.method_not_found_name(method) }
+    if method.starts_with("events/") && mcpx.Events.list().is_empty() { fail jsonrpc.RpcError.method_not_found_name(method) }
+    let needed = mcpx.method_capability(method)
     if !needed.is_empty() {
-        let caps = std.json.Value.parse(mcp.capabilities(server)) ?? std.json.Value.Null
-        if caps.get_view(needed).is_none() { fail mcp.RpcError { code: mcp.METHOD_NOT_FOUND, message: "Method not found: ${method} (the server has no ${needed})" } }
+        let caps = std.json.Value.parse(mcpx.capabilities(server)) ?? std.json.Value.Null
+        if caps.get_view(needed).is_none() { fail jsonrpc.RpcError { code: jsonrpc.ERR_METHOD_NOT_FOUND, message: "Method not found: ${method} (the server has no ${needed})" } }
     }
     let state = match msg.params.get_view("requestState") {
         .Some(v) => {
-            let signed = v.as_str() ?? fail mcp.RpcError.invalid_params("requestState must be a string")
-            mcp.verify_state(mcp.Sessions.state_key(), signed) ?? fail mcp.RpcError.invalid_params("requestState failed its integrity check")
+            let signed = v.as_str() ?? fail jsonrpc.RpcError.invalid_params("requestState must be a string")
+            mcpx.verify_state(mcpx.Sessions.state_key(), signed) ?? fail jsonrpc.RpcError.invalid_params("requestState failed its integrity check")
         },
         .None => "",
     }
     let responses = match msg.params.get_view("inputResponses") {
         .Some(v) => {
-            if !v.is_object() { fail mcp.RpcError.invalid_params("inputResponses must be an object") }
+            if !v.is_object() { fail jsonrpc.RpcError.invalid_params("inputResponses must be an object") }
             v.encode()
         },
         .None => "",
     }
-    let ctx = mcp.Ctx {
+    let ctx = mcpx.Ctx {
         session: "",
         stream,
         request_id: msg.id.clone(),
-        progress_token: mcp.progress_token(msg.params),
+        progress_token: mcpx.progress_token(msg.params),
         modern: true,
         client_capabilities: meta.capabilities.clone(),
         log_level: meta.log_level.clone(),
@@ -164,69 +157,69 @@ priv fn mcp.modern_result(server: mcp.Server, stream: u64, msg: mcp.Incoming, me
         server_info: std.json.encode(server.info),
     }
     let result = if method == "server/discover" {
-        mcp.discover_result(server, mcp.modern_events_client(meta))
+        mcpx.discover_result(server, mcpx.modern_events_client(meta))
     } else if method == "events/list" {
-        events_list(mcp.Webhooks.enabled(), mcp.chatgpt_dialect(server, mcp.modern_events_client(meta)))
+        events_list(mcpx.Webhooks.enabled(), mcpx.chatgpt_dialect(server, mcpx.modern_events_client(meta)))
     } else if method == "events/poll" {
-        mcp.events_poll(msg.params, if stream > 0 { mcp.Sessions.principal("", stream) } else { "" })?
+        mcpx.events_poll(msg.params, if stream > 0 { mcpx.Sessions.principal("", stream) } else { "" })?
     } else if method == "events/subscribe" {
-        mcp.Webhooks.subscribe(msg.params, mcp.modern_caller(server, stream, meta))?
+        mcpx.Webhooks.subscribe(msg.params, mcpx.modern_caller(server, stream, meta))?
     } else if method == "events/unsubscribe" {
-        mcp.Webhooks.unsubscribe(msg.params, mcp.modern_caller(server, stream, meta))?
+        mcpx.Webhooks.unsubscribe(msg.params, mcpx.modern_caller(server, stream, meta))?
         "{}"
     } else if method.starts_with("tasks/") {
-        mcp.task_method(ctx, method, msg.params)?
-    } else if method == "tools/call" && server.tasks && mcp.runs_as_task(server, ctx, msg.params)? {
-        let tctx = mcp.start_task(ctx)?
-        let outcome = try mcp.answer(server, tctx, method, msg.params)
-        mcp.finish_task(tctx.task_id, outcome)
+        mcpx.task_method(ctx, method, msg.params)?
+    } else if method == "tools/call" && server.tasks && mcpx.runs_as_task(server, ctx, msg.params)? {
+        let tctx = mcpx.start_task(ctx)?
+        let outcome = try mcpx.answer(server, tctx, method, msg.params)
+        mcpx.finish_task(tctx.task_id, outcome)
         return ""
     } else {
-        mcp.answer(server, ctx, method, msg.params) catch {
-            mcp.RpcError { code, message, data } => {
+        mcpx.answer(server, ctx, method, msg.params) catch {
+            jsonrpc.RpcError { code, message, data } => {
                 // A handler that started its task already answered: record how it ended.
-                let task = if stream > 0 { mcp.Sessions.stream_task(stream) } else { "" }
+                let task = if stream > 0 { mcpx.Sessions.stream_task(stream) } else { "" }
                 if !task.is_empty() {
-                    mcp.finish_task(task, .Err(mcp.RpcError { code, message, data }))
+                    mcpx.finish_task(task, .Err(jsonrpc.RpcError { code, message, data }))
                     return ""
                 }
-                if code == mcp.INPUT_REQUIRED {
-                    if !mcp.may_ask(method) { fail mcp.RpcError { code: mcp.INTERNAL_ERROR, message: "${method} can't ask the client for input" } }
-                    return mcp.input_required_result(server, data)?
+                if code == mcpx.INPUT_REQUIRED {
+                    if !mcpx.may_ask(method) { fail jsonrpc.RpcError.internal_error("${method} can't ask the client for input") }
+                    return mcpx.input_required_result(server, data ?? "")?
                 }
-                if code == mcp.RESOURCE_NOT_FOUND { fail mcp.RpcError { code: mcp.INVALID_PARAMS, message, data } }
-                fail mcp.RpcError { code, message, data }
+                if code == mcp.ERROR_RESOURCE_NOT_FOUND { fail jsonrpc.RpcError { code: jsonrpc.ERR_INVALID_PARAMS, message, data } }
+                fail jsonrpc.RpcError { code, message, data }
             },
         }
     }
-    let task = if stream > 0 { mcp.Sessions.stream_task(stream) } else { "" }
+    let task = if stream > 0 { mcpx.Sessions.stream_task(stream) } else { "" }
     if !task.is_empty() {
-        mcp.finish_task(task, .Ok(result))
+        mcpx.finish_task(task, .Ok(result))
         return ""
     }
     let extra = "\"resultType\":\"complete\""
-    if mcp.cacheable(method) {
+    if mcpx.cacheable(method) {
         extra.push(",\"ttlMs\":${server.ttl_ms},\"cacheScope\":${std.json.encode(server.cache_scope)}")
     }
-    mcp.with_meta(mcp.with_fields(result, extra), "\"io.modelcontextprotocol/serverInfo\":${std.json.encode(server.info)}")
+    mcpx.with_meta(mcpx.with_fields(result, extra), "\"io.modelcontextprotocol/serverInfo\":${std.json.encode(server.info)}")
 }
 
 /// The client of a 2026-07-28 request.
-pub fn mcp.modern_events_client(meta: mcp.RequestMeta) -> mcp.EventsClient {
-    mcp.events_client(meta.capabilities, meta.client_name, meta.user_agent, true)
+pub fn mcpx.modern_events_client(meta: mcpx.RequestMeta) -> mcpx.EventsClient {
+    mcpx.events_client(meta.capabilities, meta.client_name, meta.user_agent, true)
 }
 
 /// The webhook caller of a 2026-07-28 request.
-priv fn mcp.modern_caller(server: mcp.Server, stream: u64, meta: mcp.RequestMeta) -> mcp.WebhookCaller needs { mcp.Sessions } {
-    let c = mcp.modern_events_client(meta)
-    mcp.WebhookCaller { principal: if stream > 0 { mcp.Sessions.principal("", stream) } else { "" }, chatgpt: mcp.chatgpt_dialect(server, c), event_ids: mcp.webhook_event_ids(server, c) }
+priv fn mcpx.modern_caller(server: mcpx.Server, stream: u64, meta: mcpx.RequestMeta) -> mcpx.WebhookCaller needs { mcpx.Sessions } {
+    let c = mcpx.modern_events_client(meta)
+    mcpx.WebhookCaller { principal: if stream > 0 { mcpx.Sessions.principal("", stream) } else { "" }, chatgpt: mcpx.chatgpt_dialect(server, c), event_ids: mcpx.webhook_event_ids(server, c) }
 }
 
 /// `object` (JSON object text) with `members` (JSON members text) added to its `_meta`, which
 /// is created when it has none.
-pub fn mcp.with_meta(object: str, members: str) -> str {
-    if !object.contains("\"_meta\"") { return mcp.with_fields(object, "\"_meta\":{${members}}") }
-    let v = std.json.Value.parse(object) ?? return mcp.with_fields(object, "\"_meta\":{${members}}")
+pub fn mcpx.with_meta(object: str, members: str) -> str {
+    if !object.contains("\"_meta\"") { return mcpx.with_fields(object, "\"_meta\":{${members}}") }
+    let v = std.json.Value.parse(object) ?? return mcpx.with_fields(object, "\"_meta\":{${members}}")
     let std.json.Value.Object { keys, values } = v else { return object.clone() }
     let parts: Vec<str> = []
     let merged = false
@@ -235,7 +228,7 @@ pub fn mcp.with_meta(object: str, members: str) -> str {
         let value = values.get(i)
         if k == "_meta" && value.is_object() {
             merged = true
-            parts.push("\"_meta\":${mcp.with_fields(value.encode(), members)}")
+            parts.push("\"_meta\":${mcpx.with_fields(value.encode(), members)}")
         } else {
             parts.push("${std.json.encode(k)}:${value.encode()}")
         }
@@ -245,30 +238,30 @@ pub fn mcp.with_meta(object: str, members: str) -> str {
 }
 
 /// `object` (JSON object text) with `fields` (JSON members text) added at the end.
-pub fn mcp.with_fields(object: str, fields: str) -> str {
+pub fn mcpx.with_fields(object: str, fields: str) -> str {
     let body = object.trim()
     if body == "{}" { return "{${fields}}" }
     "${body[0..body.len() - 1]},${fields}}"
 }
 
 /// The `server/discover` result, before the envelope.
-priv fn mcp.discover_result(server: mcp.Server, client: mcp.EventsClient) -> str needs { mcp.Tools, mcp.Resources, mcp.Prompts, mcp.Events } {
-    let versions = mcp.supported_versions().map { v => std.json.encode(v) }
-    let out = "{\"supportedVersions\":[${std.text.join(versions, ",")}],\"capabilities\":${mcp.capabilities_for(server, client)}"
+priv fn mcpx.discover_result(server: mcpx.Server, client: mcpx.EventsClient) -> str needs { mcpx.Tools, mcpx.Resources, mcpx.Prompts, mcpx.Events } {
+    let versions = mcpx.supported_versions().map { v => std.json.encode(v) }
+    let out = "{\"supportedVersions\":[${std.text.join(versions, ",")}],\"capabilities\":${mcpx.capabilities_for(server, client)}"
     if !server.instructions.is_empty() { out.push(",\"instructions\":${std.json.encode(server.instructions)}") }
     out.push("}")
     out
 }
 
-/// The `InputRequiredResult` for a handler's input request (`data` from `mcp.ask_all`).
-priv fn mcp.input_required_result(server: mcp.Server, data: str) -> str needs { mcp.Sessions } fails { mcp.RpcError } {
+/// The `InputRequiredResult` for a handler's input request (`data` from `mcpx.ask_all`).
+priv fn mcpx.input_required_result(server: mcpx.Server, data: str) -> str needs { mcpx.Sessions } fails { jsonrpc.RpcError } {
     let v = std.json.Value.parse(data) catch {
-        std.json.Bad { .. } => fail mcp.RpcError { code: mcp.INTERNAL_ERROR, message: "malformed input request" },
+        std.json.Bad { .. } => fail jsonrpc.RpcError.internal_error("malformed input request"),
     }
     let requests = (v.get_view("inputRequests") ?? std.json.Value.Null).encode()
     let state = (v.get_view("requestState") ?? std.json.Value.Null).as_str() ?? ""
     let out = "{\"resultType\":\"input_required\",\"inputRequests\":${requests}"
-    if !state.is_empty() { out.push(",\"requestState\":${std.json.encode(mcp.sign_state(mcp.Sessions.state_key(), state))}") }
+    if !state.is_empty() { out.push(",\"requestState\":${std.json.encode(mcpx.sign_state(mcpx.Sessions.state_key(), state))}") }
     out.push(",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":${std.json.encode(server.info)}}}")
     out
 }
@@ -276,12 +269,12 @@ priv fn mcp.input_required_result(server: mcp.Server, data: str) -> str needs { 
 /// Whether a `tools/call` runs as a task from the start: the tool supports tasks, isn't one that
 /// starts its task itself, and the client declared the extension. A tool that requires a task
 /// fails `-32021` for a client that didn't.
-priv fn mcp.runs_as_task(server: mcp.Server, ctx: mcp.Ctx, params: std.json.Value) -> bool needs { mcp.Tools } fails { mcp.RpcError } {
+priv fn mcpx.runs_as_task(server: mcpx.Server, ctx: mcpx.Ctx, params: std.json.Value) -> bool needs { mcpx.Tools } fails { jsonrpc.RpcError } {
     let name = (params.get_view("name") ?? std.json.Value.Null).as_str() ?? ""
-    let support = mcp.task_support(name)
+    let support = mcpx.task_support(name)
     if support == "forbidden" || support.is_empty() { return false }
-    if !mcp.client_has_tasks(ctx) {
-        if support == "required" { fail mcp.tasks_required() }
+    if !mcpx.client_has_tasks(ctx) {
+        if support == "required" { fail mcpx.tasks_required() }
         return false
     }
     !server.deferred_task_tools.contains(name)

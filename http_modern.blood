@@ -1,94 +1,94 @@
 /// Streamable HTTP for 2026-07-28 requests: header validation (SEP-2243), JSON or SSE answers,
 /// and `subscriptions/listen` streams.
-namespace mcp
+namespace mcpx
 
 /// Answers a 2026-07-28 POST.
-priv fn mcp.respond_modern(server: mcp.Server, conn: u64, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, req: HttpRequest, msg: mcp.Incoming, principal: str) -> http.Outcome needs { mcp.Features } {
+priv fn mcpx.respond_modern(server: mcpx.Server, conn: u64, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, req: HttpRequest, msg: mcpx.Incoming, principal: str) -> http.Outcome needs { mcpx.Features } {
     if msg.kind is .Response {
-        return respond_rpc_error(400, mcp.RpcError { code: mcp.INVALID_REQUEST, message: "a 2026-07-28 client sends no responses" }, "")
+        return respond_rpc_error(400, jsonrpc.RpcError.invalid_request_msg("a 2026-07-28 client sends no responses"), "")
     }
     if msg.kind is .Notification {
         // On 2026-07-28 HTTP a client cancels by closing the connection, and with no session
         // a `notifications/cancelled` can't say whose request it means, so it's ignored.
         return respond_with(202, "", "", "")
     }
-    let checked = try mcp.check_modern(req, msg, server.events_compatibility is .KnownClients)
+    let checked = try mcpx.check_modern(req, msg, server.events_compatibility is .KnownClients)
     let meta = match checked {
-        .Ok(m) => mcp.RequestMeta { version: m.version.clone(), capabilities: m.capabilities.clone(), log_level: m.log_level.clone(), client_name: m.client_name.clone(), user_agent: header_of(req, "user-agent") ?? "" },
-        .Err(e) => return respond_with(if e.code == mcp.METHOD_NOT_FOUND { 404 } else { 400 }, "application/json", mcp.error_response(msg.id, e), ""),
+        .Ok(m) => mcpx.RequestMeta { version: m.version.clone(), capabilities: m.capabilities.clone(), log_level: m.log_level.clone(), client_name: m.client_name.clone(), user_agent: header_of(req, "user-agent") ?? "" },
+        .Err(e) => return respond_with(if e.code == jsonrpc.ERR_METHOD_NOT_FOUND { 404 } else { 400 }, "application/json", mcpx.error_response(msg.id, e), ""),
     }
     if msg.method == "subscriptions/listen" {
         let asked = msg.params.get_view("notifications") ?? std.json.Value.Null
         let caps = std.json.Value.parse(meta.capabilities) ?? std.json.Value.Null
-        let declared = (caps.get_view("extensions") ?? std.json.Value.Null).get_view(mcp.TASKS_EXTENSION).is_some()
+        let declared = (caps.get_view("extensions") ?? std.json.Value.Null).get_view(mcpx.TASKS_EXTENSION).is_some()
         if asked.get_view("taskIds").is_some() && !declared {
-            return respond_with(400, "application/json", mcp.error_response(msg.id, mcp.tasks_required()), "")
+            return respond_with(400, "application/json", mcpx.error_response(msg.id, mcpx.tasks_required()), "")
         }
         return listen(server, conn, table, msg)
     }
     if msg.method == "events/stream" {
         return stream_events(server, conn, jobs, table, msg, principal)
     }
-    if streams_messages(msg.method) && (!mcp.progress_token(msg.params).is_empty() || !meta.log_level.is_empty()) {
-        let stream = mcp.Sessions.open_stream("", .Events)
-        if !principal.is_empty() { mcp.Sessions.set_principal("", stream, principal) }
+    if streams_messages(msg.method) && (!mcpx.progress_token(msg.params).is_empty() || !meta.log_level.is_empty()) {
+        let stream = mcpx.Sessions.open_stream("", .Events)
+        if !principal.is_empty() { mcpx.Sessions.set_principal("", stream, principal) }
         track(table, conn, stream, .Modern)
         let _ = jobs.send(Job.Modern { server: server.clone(), stream, msg: msg.clone(), meta, streaming: true })
         return respond_stream(stream)
     }
     // A `.Reply` sink lets a task-augmented call answer early with its `CreateTaskResult`, so
     // a call that may become a task runs on a runner, and this worker waits for its answer.
-    let stream = mcp.Sessions.open_stream("", .Reply)
-    if !principal.is_empty() { mcp.Sessions.set_principal("", stream, principal) }
+    let stream = mcpx.Sessions.open_stream("", .Reply)
+    if !principal.is_empty() { mcpx.Sessions.set_principal("", stream, principal) }
     track(table, conn, stream, .Waiting)
     if msg.method == "tools/call" && (server.tasks || !server.deferred_task_tools.is_empty()) {
         let _ = jobs.send(Job.Modern { server: server.clone(), stream, msg: msg.clone(), meta, streaming: false })
         let answer = loop {
-            if mcp.Sessions.answer(stream) is .Some(a) { break Option<mcp.Answer>.Some(a) }
+            if mcpx.Sessions.answer(stream) is .Some(a) { break Option<mcpx.Answer>.Some(a) }
             // Closing the connection cancels the request: the handler sees it, and stops.
-            if mcp.Sessions.peer_gone(stream) || std.tasks.scope_cancelled() { break Option<mcp.Answer>.None }
+            if mcpx.Sessions.peer_gone(stream) || std.tasks.scope_cancelled() { break Option<mcpx.Answer>.None }
             std.sys.Clock.sleep(std.time.millis(1))
         }
         untrack(table, conn)
-        mcp.Sessions.let_go(stream)
+        mcpx.Sessions.let_go(stream)
         let .Some(a) = answer else { return http.Outcome.Abort }
         return respond_with(a.status, "application/json", a.body, "")
     }
-    let reply = mcp.handle_modern(server, stream, msg, meta)
+    let reply = mcpx.handle_modern(server, stream, msg, meta)
     untrack(table, conn)
-    mcp.Sessions.drop_stream(stream)
+    mcpx.Sessions.drop_stream(stream)
     respond_with(reply.status, "application/json", reply.body, "")
 }
 
 /// Checks a 2026-07-28 request's `_meta`, its version, and its headers against its body.
-priv fn mcp.check_modern(req: HttpRequest, msg: mcp.Incoming, lenient_events: bool) -> mcp.RequestMeta needs { mcp.Tools } fails { mcp.RpcError } {
-    let meta = mcp.request_meta(msg)?
-    let header = header_of(req, "mcp-protocol-version") ?? fail mcp.mismatch("the MCP-Protocol-Version header is required")
-    if header != meta.version { fail mcp.mismatch("MCP-Protocol-Version header '${header}' does not match _meta protocolVersion '${meta.version}'") }
-    mcp.check_version(meta.version)?
-    let method = header_of(req, "mcp-method") ?? fail mcp.mismatch("the Mcp-Method header is required")
-    if method != msg.method { fail mcp.mismatch("Mcp-Method header '${method}' does not match body method '${msg.method}'") }
+priv fn mcpx.check_modern(req: HttpRequest, msg: mcpx.Incoming, lenient_events: bool) -> mcpx.RequestMeta needs { mcpx.Tools } fails { jsonrpc.RpcError } {
+    let meta = mcpx.request_meta(msg)?
+    let header = header_of(req, "mcp-protocol-version") ?? fail mcpx.mismatch("the MCP-Protocol-Version header is required")
+    if header != meta.version { fail mcpx.mismatch("MCP-Protocol-Version header '${header}' does not match _meta protocolVersion '${meta.version}'") }
+    mcpx.check_version(meta.version)?
+    let method = header_of(req, "mcp-method") ?? fail mcpx.mismatch("the Mcp-Method header is required")
+    if method != msg.method { fail mcpx.mismatch("Mcp-Method header '${method}' does not match body method '${msg.method}'") }
     let name_field = if msg.method == "resources/read" { "uri" } else if msg.method.starts_with("tasks/") { "taskId" } else { "name" }
     if msg.method == "tools/call" || msg.method == "prompts/get" || msg.method == "resources/read"
         || msg.method == "tasks/get" || msg.method == "tasks/update" || msg.method == "tasks/cancel"
-        || mcp.names_event(msg.method) {
+        || mcpx.names_event(msg.method) {
         // Clients on the MCP TypeScript SDK 2.4 send no Mcp-Name on the events methods.
-        if lenient_events && mcp.names_event(msg.method) && header_of(req, "mcp-name").is_none() { return meta }
-        let raw = header_of(req, "mcp-name") ?? fail mcp.mismatch("the Mcp-Name header is required for ${msg.method}")
-        let name = mcp.decode_header_value(raw) ?? fail mcp.mismatch("the Mcp-Name header is not valid")
+        if lenient_events && mcpx.names_event(msg.method) && header_of(req, "mcp-name").is_none() { return meta }
+        let raw = header_of(req, "mcp-name") ?? fail mcpx.mismatch("the Mcp-Name header is required for ${msg.method}")
+        let name = mcpx.decode_header_value(raw) ?? fail mcpx.mismatch("the Mcp-Name header is not valid")
         let body_name = (msg.params.get_view(name_field) ?? std.json.Value.Null).as_str() ?? ""
-        if name != body_name { fail mcp.mismatch("Mcp-Name header '${name}' does not match body value '${body_name}'") }
-        if msg.method == "tools/call" { mcp.check_param_headers(req, body_name, msg.params.get("arguments") ?? std.json.Value.Null)? }
+        if name != body_name { fail mcpx.mismatch("Mcp-Name header '${name}' does not match body value '${body_name}'") }
+        if msg.method == "tools/call" { mcpx.check_param_headers(req, body_name, msg.params.get("arguments") ?? std.json.Value.Null)? }
     }
     meta
 }
 
-priv fn mcp.mismatch(message: str) -> mcp.RpcError {
-    mcp.RpcError { code: mcp.HEADER_MISMATCH, message: "Header mismatch: ${message}" }
+priv fn mcpx.mismatch(message: str) -> jsonrpc.RpcError {
+    jsonrpc.RpcError { code: mcpx.HEADER_MISMATCH, message: "Header mismatch: ${message}" }
 }
 
 /// A header value with the `=?base64?...?=` encoding undone, or `None` when it's malformed.
-pub fn mcp.decode_header_value(value: str) -> Option<str> {
+pub fn mcpx.decode_header_value(value: str) -> Option<str> {
     if !(value.starts_with("=?base64?") && value.ends_with("?=")) { return .Some(value.clone()) }
     if value.len() < 11 { return .None }
     let inner = value[9..value.len() - 2]
@@ -97,7 +97,7 @@ pub fn mcp.decode_header_value(value: str) -> Option<str> {
 }
 
 /// A header value for `text`: as is when it's plain visible ASCII, else `=?base64?...?=`.
-pub fn mcp.encode_header_value(text: str) -> str {
+pub fn mcpx.encode_header_value(text: str) -> str {
     let plain = !text.is_empty() && !(text.starts_with("=?base64?") && text.ends_with("?="))
         && text.byte(0) != ' ' && text.byte(text.len() - 1) != ' '
     let safe = plain && {
@@ -114,13 +114,13 @@ pub fn mcp.encode_header_value(text: str) -> str {
 
 /// The `x-mcp-header` annotations of a tool's input schema: each property path and its header
 /// name. Only chains of `properties` count.
-pub fn mcp.header_params(schema: std.json.Value) -> Vec<(Vec<str>, str)> {
+pub fn mcpx.header_params(schema: std.json.Value) -> Vec<(Vec<str>, str)> {
     let out: Vec<(Vec<str>, str)> = []
-    mcp.collect_header_params(schema, [], mut out, 0)
+    mcpx.collect_header_params(schema, [], mut out, 0)
     out
 }
 
-priv fn mcp.collect_header_params(schema: std.json.Value, path: Vec<str>, mut out: Vec<(Vec<str>, str)>, depth: u64) {
+priv fn mcpx.collect_header_params(schema: std.json.Value, path: Vec<str>, mut out: Vec<(Vec<str>, str)>, depth: u64) {
     if depth > 16 { return }
     let .Some(props) = schema.get_view("properties") else { return }
     let std.json.Value.Object { keys, values } = props else { return }
@@ -129,12 +129,12 @@ priv fn mcp.collect_header_params(schema: std.json.Value, path: Vec<str>, mut ou
         p.push(keys.get(i).clone())
         let prop = values.get(i)
         if (prop.get_view("x-mcp-header") ?? std.json.Value.Null).as_str() is .Some(h) { out.push((p.clone(), h)) }
-        mcp.collect_header_params(prop, p, mut out, depth + 1)
+        mcpx.collect_header_params(prop, p, mut out, depth + 1)
     }
 }
 
 /// The value at `path` in `args`, or `Null`.
-priv fn mcp.value_at(args: std.json.Value, path: Vec<str>) -> std.json.Value {
+priv fn mcpx.value_at(args: std.json.Value, path: Vec<str>) -> std.json.Value {
     let cur = args.clone()
     for k in path {
         cur = cur.get(k) ?? return std.json.Value.Null
@@ -143,17 +143,17 @@ priv fn mcp.value_at(args: std.json.Value, path: Vec<str>) -> std.json.Value {
 }
 
 /// Checks the `Mcp-Param-*` headers of a `tools/call` against the arguments they mirror.
-priv fn mcp.check_param_headers(req: HttpRequest, tool: str, args: std.json.Value) needs { mcp.Tools } fails { mcp.RpcError } {
-    let schema_text = for t in mcp.Tools.list() {
+priv fn mcpx.check_param_headers(req: HttpRequest, tool: str, args: std.json.Value) needs { mcpx.Tools } fails { jsonrpc.RpcError } {
+    let schema_text = for t in mcpx.Tools.list() {
         if t.name == tool { break t.input_schema.clone() }
     } else { return }
     let schema = std.json.Value.parse(schema_text) ?? return
-    for (path, name) in mcp.header_params(schema) {
-        let v = mcp.value_at(args, path)
+    for (path, name) in mcpx.header_params(schema) {
+        let v = mcpx.value_at(args, path)
         if v.is_null() { continue }
         let header = "mcp-param-${name.lower()}"
-        let raw = header_of(req, header) ?? fail mcp.mismatch("the Mcp-Param-${name} header is required: its argument is in the body")
-        let got = mcp.decode_header_value(raw) ?? fail mcp.mismatch("the Mcp-Param-${name} header is not valid")
+        let raw = header_of(req, header) ?? fail mcpx.mismatch("the Mcp-Param-${name} header is required: its argument is in the body")
+        let got = mcpx.decode_header_value(raw) ?? fail mcpx.mismatch("the Mcp-Param-${name} header is not valid")
         let ok = match v {
             std.json.Value.Str { value } => got == value,
             std.json.Value.Bool { value } => got == (if value { "true" } else { "false" }),
@@ -164,26 +164,26 @@ priv fn mcp.check_param_headers(req: HttpRequest, tool: str, args: std.json.Valu
             },
             _ => false,
         }
-        if !ok { fail mcp.mismatch("the Mcp-Param-${name} header does not match its argument") }
+        if !ok { fail mcpx.mismatch("the Mcp-Param-${name} header does not match its argument") }
     }
 }
 
 /// Opens a `subscriptions/listen` stream, open until the client goes away.
-priv fn mcp.listen(server: mcp.Server, conn: u64, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, msg: mcp.Incoming) -> http.Outcome needs { mcp.Features } {
+priv fn mcpx.listen(server: mcpx.Server, conn: u64, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, msg: mcpx.Incoming) -> http.Outcome needs { mcpx.Features } {
     let asked = msg.params.get_view("notifications") ?? std.json.Value.Null
-    let caps = std.json.Value.parse(mcp.capabilities(server)) ?? std.json.Value.Null
-    let filter = mcp.agreed_filter(server, asked, caps)
-    let stream = mcp.Sessions.open_stream("", .Events)
-    let ack = "{\"notifications\":${mcp.filter_json(filter)},\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":${msg.id}}}"
-    let _ = mcp.Sessions.emit(stream, mcp.notification("notifications/subscriptions/acknowledged", ack))
-    mcp.Sessions.add_listener(stream, msg.id, filter)
-    mcp.Sessions.set_ping(stream, ":\r\n\r\n", 15_000)
+    let caps = std.json.Value.parse(mcpx.capabilities(server)) ?? std.json.Value.Null
+    let filter = mcpx.agreed_filter(server, asked, caps)
+    let stream = mcpx.Sessions.open_stream("", .Events)
+    let ack = "{\"notifications\":${mcpx.filter_json(filter)},\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":${msg.id}}}"
+    let _ = mcpx.Sessions.emit(stream, mcpx.notification("notifications/subscriptions/acknowledged", ack))
+    mcpx.Sessions.add_listener(stream, msg.id, filter)
+    mcpx.Sessions.set_ping(stream, ":\r\n\r\n", 15_000)
     track(table, conn, stream, .Listen)
     respond_stream(stream)
 }
 
 /// The part of the requested filter this server honors.
-pub fn mcp.agreed_filter(server: mcp.Server, asked: std.json.Value, caps: std.json.Value) -> mcp.ListenFilter {
+pub fn mcpx.agreed_filter(server: mcpx.Server, asked: std.json.Value, caps: std.json.Value) -> mcpx.ListenFilter {
     let uris: Vec<str> = []
     let task_ids: Vec<str> = []
     if server.tasks {
@@ -200,21 +200,21 @@ pub fn mcp.agreed_filter(server: mcp.Server, asked: std.json.Value, caps: std.js
             }
         }
     }
-    mcp.ListenFilter {
-        tools: server.list_changed && caps.get_view("tools").is_some() && mcp.flag(asked, "toolsListChanged"),
-        prompts: server.list_changed && caps.get_view("prompts").is_some() && mcp.flag(asked, "promptsListChanged"),
-        resources: server.list_changed && caps.get_view("resources").is_some() && mcp.flag(asked, "resourcesListChanged"),
+    mcpx.ListenFilter {
+        tools: server.list_changed && caps.get_view("tools").is_some() && mcpx.flag(asked, "toolsListChanged"),
+        prompts: server.list_changed && caps.get_view("prompts").is_some() && mcpx.flag(asked, "promptsListChanged"),
+        resources: server.list_changed && caps.get_view("resources").is_some() && mcpx.flag(asked, "resourcesListChanged"),
         resource_uris: uris,
         task_ids,
     }
 }
 
-priv fn mcp.flag(v: std.json.Value, key: str) -> bool {
+priv fn mcpx.flag(v: std.json.Value, key: str) -> bool {
     (v.get_view(key) ?? std.json.Value.Null).as_bool() ?? false
 }
 
 /// `filter` as a `SubscriptionFilter` object.
-pub fn mcp.filter_json(filter: mcp.ListenFilter) -> str {
+pub fn mcpx.filter_json(filter: mcpx.ListenFilter) -> str {
     let parts: Vec<str> = []
     if filter.tools { parts.push("\"toolsListChanged\":true") }
     if filter.prompts { parts.push("\"promptsListChanged\":true") }
@@ -231,23 +231,23 @@ pub fn mcp.filter_json(filter: mcp.ListenFilter) -> str {
 }
 
 /// The Events methods that name an event type, and so carry `Mcp-Name`.
-pub fn mcp.names_event(method: str) -> bool {
+pub fn mcpx.names_event(method: str) -> bool {
     method == "events/poll" || method == "events/stream" || method == "events/subscribe" || method == "events/unsubscribe"
 }
 
 /// Opens an `events/stream` push subscription, which a runner follows until the client goes
 /// away or the subscription ends. An invalid subscription is answered at once with its JSON-RPC
 /// error.
-priv fn mcp.stream_events(server: mcp.Server, conn: u64, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, msg: mcp.Incoming, principal: str) -> http.Outcome needs { mcp.Features } {
-    if mcp.Events.list().is_empty() {
-        return respond_with(404, "application/json", mcp.error_response(msg.id, mcp.RpcError { code: mcp.METHOD_NOT_FOUND, message: "Method not found: events/stream" }), "")
+priv fn mcpx.stream_events(server: mcpx.Server, conn: u64, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, msg: mcpx.Incoming, principal: str) -> http.Outcome needs { mcpx.Features } {
+    if mcpx.Events.list().is_empty() {
+        return respond_with(404, "application/json", mcpx.error_response(msg.id, jsonrpc.RpcError.method_not_found_name("events/stream")), "")
     }
-    let opened = try mcp.open_push(msg.params, principal, server.event_heartbeat_ms)
+    let opened = try mcpx.open_push(msg.params, principal, server.event_heartbeat_ms)
     let start = match opened {
         .Ok(s) => s,
-        .Err(e) => return respond_with(mcp.status_for(e.code), "application/json", mcp.error_response(msg.id, e), ""),
+        .Err(e) => return respond_with(mcpx.status_for(e.code), "application/json", mcpx.error_response(msg.id, e), ""),
     }
-    let stream = mcp.Sessions.open_stream("", .Events)
+    let stream = mcpx.Sessions.open_stream("", .Events)
     track(table, conn, stream, .Modern)
     let _ = jobs.send(Job.Push { start, id: msg.id.clone(), principal: principal.clone(), stream })
     respond_stream(stream)

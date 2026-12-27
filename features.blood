@@ -1,56 +1,19 @@
-/// What a server offers, as services: a program provides one layer for each of `mcp.Tools`,
-/// `mcp.Resources`, `mcp.Prompts` and `mcp.Completions` (the `.None` layers offer nothing). A
+/// What a server offers, as services: a program provides one layer for each of `mcpx.Tools`,
+/// `mcpx.Resources`, `mcpx.Prompts` and `mcpx.Completions` (the `.None` layers offer nothing). A
 /// server advertises a capability when its list isn't empty.
-namespace mcp
-
-/// A JSON-RPC error, sent to the client as the request's `error`.
-@derive(std.Show)
-pub struct mcp.RpcError {
-    pub code: i64
-    pub message: str
-    /// The error's `data`, as JSON text, or `""` for none.
-    pub data: str = ""
-}
-
-pub const mcp.PARSE_ERROR: i64 = -32700
-pub const mcp.INVALID_REQUEST: i64 = -32600
-pub const mcp.METHOD_NOT_FOUND: i64 = -32601
-pub const mcp.INVALID_PARAMS: i64 = -32602
-pub const mcp.INTERNAL_ERROR: i64 = -32603
-/// `resources/read` for a URI the server doesn't have (2025-11-25; 2026-07-28 uses
-/// `INVALID_PARAMS` with the URI in `data`, and the server converts it).
-pub const mcp.RESOURCE_NOT_FOUND: i64 = -32002
-/// 2026-07-28: the HTTP headers don't match the body, or a required one is missing.
-pub const mcp.HEADER_MISMATCH: i64 = -32020
-/// 2026-07-28: answering needs a client capability the request didn't declare.
-pub const mcp.MISSING_REQUIRED_CLIENT_CAPABILITY: i64 = -32021
-/// 2026-07-28: the request's protocol version isn't one the server supports.
-pub const mcp.UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022
-
-pub fn mcp.RpcError.invalid_params(message: str) -> mcp.RpcError {
-    mcp.RpcError { code: mcp.INVALID_PARAMS, message: message.clone() }
-}
-
-/// The error for a `resources/read` of a URI the server doesn't have.
-pub fn mcp.RpcError.resource_not_found(uri: str) -> mcp.RpcError {
-    mcp.RpcError { code: mcp.RESOURCE_NOT_FOUND, message: "Resource not found", data: "{\"uri\":${std.json.encode(uri)}}" }
-}
-
-pub fn mcp.RpcError.not_found(what: str) -> mcp.RpcError {
-    mcp.RpcError { code: mcp.INVALID_PARAMS, message: "unknown ${what}" }
-}
+namespace mcpx
 
 /// A tool that ran and failed. The client gets a result with `isError: true` and `message` as
 /// its text, so the model can see what went wrong.
 @derive(std.Show)
-pub struct mcp.ToolError {
+pub struct mcpx.ToolError {
     pub message: str
 }
 
-/// The request a handler is answering. Pass it to `mcp.log`, `mcp.progress`, `mcp.sample` and
-/// `mcp.elicit` so their messages reach the client on the right stream.
+/// The request a handler is answering. Pass it to `mcpx.log`, `mcpx.progress`, `mcpx.sample` and
+/// `mcpx.elicit` so their messages reach the client on the right stream.
 @derive(std.Show)
-pub struct mcp.Ctx {
+pub struct mcpx.Ctx {
     /// The session (`""` without one, as on 2026-07-28).
     pub session: str
     /// The stream the request's messages go out on.
@@ -71,73 +34,73 @@ pub struct mcp.Ctx {
     pub request_state: str = ""
     /// The task this call runs as (Tasks extension), or `""`.
     pub task_id: str = ""
-    /// The server's task settings, for `mcp.start_task`: `0` when tasks are off.
+    /// The server's task settings, for `mcpx.start_task`: `0` when tasks are off.
     pub task_ttl_ms: u64 = 0
     pub task_poll_ms: u64 = 500
     /// The server's identity, for results a handler sends itself.
     pub server_info: str = "{}"
 }
 
-pub shareable service mcp.Tools {
-    fn list() -> Vec<mcp.Tool>;
+pub shareable service mcpx.Tools {
+    fn list() -> Vec<mcpx.Tool>;
     /// Runs tool `name` with `args` (the request's `arguments` object). Fail `ToolError` when
-    /// the tool ran and failed, and `RpcError` (`RpcError.not_found("tool ${name}")`) for an
+    /// the tool ran and failed, and `RpcError` (`mcpx.not_found("tool ${name}")`) for an
     /// unknown tool or arguments that don't fit.
-    fn call(ctx: mcp.Ctx, name: str, args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError };
+    fn call(ctx: mcpx.Ctx, name: str, args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError };
 }
 
-pub shareable service mcp.Resources {
-    fn list() -> Vec<mcp.Resource>;
-    fn templates() -> Vec<mcp.ResourceTemplate>;
+pub shareable service mcpx.Resources {
+    fn list() -> Vec<mcpx.Resource>;
+    fn templates() -> Vec<mcp.Resource.Template>;
     /// The contents at `uri`. Fail `RpcError` with `RESOURCE_NOT_FOUND` when there are none.
-    fn read(ctx: mcp.Ctx, uri: str) -> Vec<mcp.ResourceContents> fails { mcp.RpcError };
+    fn read(ctx: mcpx.Ctx, uri: str) -> Vec<mcpx.ResourceContents> fails { jsonrpc.RpcError };
 }
 
-pub shareable service mcp.Prompts {
+pub shareable service mcpx.Prompts {
     fn list() -> Vec<mcp.Prompt>;
-    fn get(ctx: mcp.Ctx, name: str, args: Map<str, str>) -> mcp.GetPromptResult fails { mcp.RpcError };
+    fn get(ctx: mcpx.Ctx, name: str, args: Map<str, str>) -> mcpx.GetPromptResult fails { jsonrpc.RpcError };
 }
 
-pub shareable service mcp.Completions {
-    fn complete(req: mcp.CompleteRequest) -> mcp.Completion fails { mcp.RpcError };
+pub shareable service mcpx.Completions {
+    fn complete(req: mcpx.CompleteRequest) -> mcpx.Completion fails { jsonrpc.RpcError };
 }
 
 /// No tools.
-pub layer mcp.Tools.None: mcp.Tools {
-    fn list() -> Vec<mcp.Tool> { [] }
-    fn call(_ctx: mcp.Ctx, name: str, _args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
-        fail mcp.RpcError.not_found("tool ${name}")
+pub layer mcpx.Tools.None: mcpx.Tools {
+    fn list() -> Vec<mcpx.Tool> { [] }
+    fn call(_ctx: mcpx.Ctx, name: str, _args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError } {
+        fail mcpx.not_found("tool ${name}")
     }
 }
 
 /// No resources.
-pub layer mcp.Resources.None: mcp.Resources {
-    fn list() -> Vec<mcp.Resource> { [] }
-    fn templates() -> Vec<mcp.ResourceTemplate> { [] }
-    fn read(_ctx: mcp.Ctx, uri: str) -> Vec<mcp.ResourceContents> fails { mcp.RpcError } {
-        fail mcp.RpcError.resource_not_found(uri)
+pub layer mcpx.Resources.None: mcpx.Resources {
+    fn list() -> Vec<mcpx.Resource> { [] }
+    fn templates() -> Vec<mcp.Resource.Template> { [] }
+    fn read(_ctx: mcpx.Ctx, uri: str) -> Vec<mcpx.ResourceContents> fails { jsonrpc.RpcError } {
+        fail mcp.resource_not_found(uri)
     }
 }
 
 /// No prompts.
-pub layer mcp.Prompts.None: mcp.Prompts {
+pub layer mcpx.Prompts.None: mcpx.Prompts {
     fn list() -> Vec<mcp.Prompt> { [] }
-    fn get(_ctx: mcp.Ctx, name: str, _args: Map<str, str>) -> mcp.GetPromptResult fails { mcp.RpcError } {
-        fail mcp.RpcError.not_found("prompt ${name}")
+    fn get(_ctx: mcpx.Ctx, name: str, _args: Map<str, str>) -> mcpx.GetPromptResult fails { jsonrpc.RpcError } {
+        fail mcpx.not_found("prompt ${name}")
     }
 }
 
 /// No suggestions.
-pub layer mcp.Completions.None: mcp.Completions {
-    fn complete(_req: mcp.CompleteRequest) -> mcp.Completion fails { mcp.RpcError } { mcp.Completion {} }
+pub layer mcpx.Completions.None: mcpx.Completions {
+    fn complete(_req: mcpx.CompleteRequest) -> mcpx.Completion fails { jsonrpc.RpcError } { mcpx.Completion {} }
 }
 
 /// Decodes a tool's `args` as `T`, failing `INVALID_PARAMS` when they don't fit.
-pub fn mcp.decode_args<T: std.Json>(args: std.json.Value) -> T fails { mcp.RpcError } {
+pub fn mcpx.decode_args<T: std.Json>(args: std.json.Value) -> T fails { jsonrpc.RpcError } {
     let text = if args.is_null() { "{}" } else { args.encode() }
     try {
         std.json.decode<T>(text)?
     } catch {
-        e => fail mcp.RpcError.invalid_params("invalid arguments: ${e.format()}"),
+        e => fail jsonrpc.RpcError.invalid_params("invalid arguments: ${e.format()}"),
     }
 }

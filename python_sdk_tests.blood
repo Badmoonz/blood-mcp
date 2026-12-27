@@ -1,6 +1,6 @@
 /// Interop with the official Python MCP SDK's Streamable HTTP client, run in a container on the
 /// host network. Passes without running when no Docker daemon answers.
-namespace mcp.conformance
+namespace mcpx.conformance
 
 const PYTHON_MCP_VERSION: str = "1.30.0"
 
@@ -40,10 +40,10 @@ priv fn ensure_python_image() needs { testcontainers.Engine } fails { testcontai
 
 @timeout(ms: 900000)
 test "interop: the Python SDK client lists, calls, reads and gets prompts" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         if !testcontainers.should_run()? { return }
         ensure_python_image()?
-        let listener = mcp.listen_local(0)?
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let spec = testcontainers.Spec {
@@ -53,7 +53,7 @@ test "interop: the Python SDK client lists, calls, reads and gets prompts" {
             pull: .Never,
         }
         let (code, logs) = scope {
-            let server = fork { mcp.serve_http(mcp.conformance.server(), mcp.HttpConfig { workers: 4 }, listener) }
+            let server = fork { mcpx.serve_http(mcpx.conformance.server(), mcpx.HttpConfig { workers: 4 }, listener) }
             defer std.tasks.Task.cancel(move server)
             testcontainers.with_container(spec) { c => (c.wait(120_000)?, c.logs()?) }?
         }
@@ -87,10 +87,10 @@ asyncio.run(main(sys.argv[1]))
 
 @timeout(ms: 900000)
 test "interop: the Python SDK client validates a derived tool's structured output" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, derived.WeatherLive, derived.Weather.Tools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, derived.WeatherLive, derived.Weather.Tools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
         if !testcontainers.should_run()? { return }
         ensure_python_image()?
-        let listener = mcp.listen_local(0)?
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let spec = testcontainers.Spec {
@@ -100,7 +100,7 @@ test "interop: the Python SDK client validates a derived tool's structured outpu
             pull: .Never,
         }
         let (code, logs) = scope {
-            let server = fork { mcp.serve_http(mcp.Server { info: mcp.Implementation { name: "weather", version: "1" } }, mcp.HttpConfig { workers: 4 }, listener) }
+            let server = fork { mcpx.serve_http(mcpx.Server { info: mcp.Implementation { name: "weather", version: "1" } }, mcpx.HttpConfig { workers: 4 }, listener) }
             defer std.tasks.Task.cancel(move server)
             testcontainers.with_container(spec) { c => (c.wait(120_000)?, c.logs()?) }?
         }
@@ -150,21 +150,21 @@ server.run(transport="streamable-http")
 """
 
 /// What the client sees of the Python server, one line per step.
-priv fn python_session(url: str) -> Vec<str> needs { mcp.ClientIo } fails { mcp.ClientError } {
-    let c = mcp.Client.connect(mcp.ClientConfig { url: url.clone(), capabilities: "{\"elicitation\":{},\"sampling\":{}}" })?
+priv fn python_session(url: str) -> Vec<str> needs { mcpx.ClientIo } fails { mcpx.ClientError } {
+    let c = mcpx.Client.connect(mcpx.ClientConfig { url: url.clone(), capabilities: "{\"elicitation\":{},\"sampling\":{}}" })?
     defer c.close()
     let out: Vec<str> = ["version ${c.version}"]
     let names = c.list_tools()?.map { t => t.name.clone() }
     out.push("tools ${std.text.join(names, ",")}")
-    out.push("add ${mcp.content_text(c.call_tool("add", std.json.Value.parse("{\"a\":2,\"b\":3}") ?? std.json.Value.Null)?)}")
-    out.push("who ${mcp.content_text(c.call_tool("who", std.json.Value.Null)?)}")
-    out.push("muse ${mcp.content_text(c.call_tool("muse", std.json.Value.Null)?)}")
+    out.push("add ${mcpx.content_text(c.call_tool("add", std.json.Value.parse("{\"a\":2,\"b\":3}") ?? std.json.Value.Null)?)}")
+    out.push("who ${mcpx.content_text(c.call_tool("who", std.json.Value.Null)?)}")
+    out.push("muse ${mcpx.content_text(c.call_tool("muse", std.json.Value.Null)?)}")
     let res = c.read_resource("test://greeting")?
     out.push("resource ${res.get_cloned(0).map { move r => r.text ?? "" } ?? ""}")
     let args: Map<str, str> = Map.new()
     args.insert("name", "Ada")
     let prompt = c.get_prompt("welcome", args)?
-    out.push("prompt ${std.json.encode(prompt.messages.get_cloned(0).map { move m => m.content } ?? mcp.text(""))}")
+    out.push("prompt ${std.json.encode(prompt.messages.get_cloned(0).map { move m => m.content } ?? mcpx.text(""))}")
     out
 }
 
@@ -174,7 +174,7 @@ test "interop: this client drives the Python SDK's server" {
         if !testcontainers.should_run()? { return }
         ensure_python_image()?
         // A free port for the server, released for it to take.
-        let probe = mcp.listen_local(0)?
+        let probe = mcpx.listen_local(0)?
         let port = std.sys.Net.local_port(probe) ?? 0
         std.sys.Net.close_quiet(move probe)
         assert port > 0
@@ -186,7 +186,7 @@ test "interop: this client drives the Python SDK's server" {
             wait: .Log { text: "Uvicorn running" },
         }
         let seen = testcontainers.with_container(spec) { _ =>
-            provide { mcp.client_tests.Answers, http.TlsNone, http.DnsLookup } { try python_session("http://127.0.0.1:${port}/mcp") }
+            provide { mcpx.client_tests.Answers, http.TlsNone, http.DnsLookup } { try python_session("http://127.0.0.1:${port}/mcp") }
         }?
         let lines = match seen {
             .Ok(l) => l.clone(),

@@ -2,7 +2,7 @@
 /// the host (`npx`) and starts the client binary `MCP_CONFORMANCE_CLIENT` names, built with
 /// `blood build conformance.client.main -o <path>`. Passes without running when that
 /// variable isn't set or `npx` isn't there.
-namespace mcp.client_conformance
+namespace mcpx.client_conformance
 
 const KIT: str = "@modelcontextprotocol/conformance@0.2.0-alpha.12"
 

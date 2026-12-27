@@ -1,17 +1,17 @@
-namespace mcp
+namespace mcpx
 
 const SKILL_MD: str = "---\nname: pdf-processing\ndescription: Extract, fill, and assemble PDF documents\n---\n\n# PDF\n"
 
-priv fn pdf_skill() -> mcp.Skill fails { mcp.SkillError } {
-    mcp.skill("skill://pdf-processing", [
-        mcp.SkillFile.text("SKILL.md", SKILL_MD),
-        mcp.SkillFile.text("templates/invoice.md", "# Invoice\n\nCustomer:\nAmount:\n"),
-        mcp.SkillFile.text("templates/regional/eu.md", "# EU\n"),
+priv fn pdf_skill() -> mcpx.Skill fails { mcpx.SkillError } {
+    mcpx.skill("skill://pdf-processing", [
+        mcpx.SkillFile.text("SKILL.md", SKILL_MD),
+        mcpx.SkillFile.text("templates/invoice.md", "# Invoice\n\nCustomer:\nAmount:\n"),
+        mcpx.SkillFile.text("templates/regional/eu.md", "# EU\n"),
     ])?
 }
 
-priv fn skill_error(root: str, files: Vec<mcp.SkillFile>) -> str {
-    let r = try mcp.skill(root, files)
+priv fn skill_error(root: str, files: Vec<mcpx.SkillFile>) -> str {
+    let r = try mcpx.skill(root, files)
     match r {
         .Ok(_) => "",
         .Err(e) => e.message,
@@ -19,16 +19,16 @@ priv fn skill_error(root: str, files: Vec<mcp.SkillFile>) -> str {
 }
 
 test "skills: frontmatter becomes JSON under the YAML core schema" {
-    let fm = mcp.skill_frontmatter("---\nname: a\ndescription: \"Quoted: yes\"\nversion: '2'\ncount: 3\nratio: 1.5\nbeta: true\nnone: null\nmetadata:\n  team: docs\ntags: [x, 7]\n---\nbody\n")?
+    let fm = mcpx.skill_frontmatter("---\nname: a\ndescription: \"Quoted: yes\"\nversion: '2'\ncount: 3\nratio: 1.5\nbeta: true\nnone: null\nmetadata:\n  team: docs\ntags: [x, 7]\n---\nbody\n")?
     assert fm == "{\"name\":\"a\",\"description\":\"Quoted: yes\",\"version\":\"2\",\"count\":3,\"ratio\":1.5,\"beta\":true,\"none\":null,\"metadata\":{\"team\":\"docs\"},\"tags\":[\"x\",7]}"
-    assert (try mcp.skill_frontmatter("# no frontmatter\n")).is_err()
-    assert (try mcp.skill_frontmatter("---\nname: a\n")).is_err()
-    assert (try mcp.skill_frontmatter("---\n- a\n- b\n---\n")).is_err()
+    assert (try mcpx.skill_frontmatter("# no frontmatter\n")).is_err()
+    assert (try mcpx.skill_frontmatter("---\nname: a\n")).is_err()
+    assert (try mcpx.skill_frontmatter("---\n- a\n- b\n---\n")).is_err()
 }
 
 test "skills: the entry lists every file with its SHA-256 digest and size" {
     let s = pdf_skill()?
-    let entry = std.json.Value.parse(mcp.skill_entry(s))?
+    let entry = std.json.Value.parse(mcpx.skill_entry(s))?
     assert entry.get("uri")?.as_str() == .Some("skill://pdf-processing/SKILL.md")
     assert entry.get("frontmatter")?.get("name")?.as_str() == .Some("pdf-processing")
     let files = entry.get("resources")?
@@ -40,68 +40,68 @@ test "skills: the entry lists every file with its SHA-256 digest and size" {
 }
 
 test "skills: a skill that breaks the rules is refused" {
-    let md = mcp.SkillFile.text("SKILL.md", SKILL_MD)
+    let md = mcpx.SkillFile.text("SKILL.md", SKILL_MD)
     assert skill_error("skill://other-name", [md.clone()]).contains("last path segment")
-    assert skill_error("skill://pdf-processing", [mcp.SkillFile.text("notes.md", "x")]).contains("no SKILL.md")
+    assert skill_error("skill://pdf-processing", [mcpx.SkillFile.text("notes.md", "x")]).contains("no SKILL.md")
     assert skill_error("skill://pdf-processing", [md.clone(), md.clone()]).contains("twice")
-    assert skill_error("skill://pdf-processing", [md.clone(), mcp.SkillFile.text("../escape.md", "x")]).contains("segment")
+    assert skill_error("skill://pdf-processing", [md.clone(), mcpx.SkillFile.text("../escape.md", "x")]).contains("segment")
     assert skill_error("skill://pdf-processing/", [md.clone()]).contains("must not end with /")
     assert skill_error("pdf-processing", [md.clone()]).contains("not a URI")
-    assert skill_error("skill://Bad", [mcp.SkillFile.text("SKILL.md", "---\nname: Bad\ndescription: d\n---\n")]).contains("lowercase")
-    assert skill_error("skill://a", [mcp.SkillFile.text("SKILL.md", "---\nname: a\n---\n")]).contains("no description")
-    assert (try mcp.check_skill_name("a--b")).is_err()
-    assert (try mcp.check_skill_name("-a")).is_err()
-    assert (try mcp.check_skill_name("git-workflow-2")).is_ok()
+    assert skill_error("skill://Bad", [mcpx.SkillFile.text("SKILL.md", "---\nname: Bad\ndescription: d\n---\n")]).contains("lowercase")
+    assert skill_error("skill://a", [mcpx.SkillFile.text("SKILL.md", "---\nname: a\n---\n")]).contains("no description")
+    assert (try mcpx.check_skill_name("a--b")).is_err()
+    assert (try mcpx.check_skill_name("-a")).is_err()
+    assert (try mcpx.check_skill_name("git-workflow-2")).is_ok()
 }
 
 test "skills: files are resources, read as text or base64" {
-    let s = mcp.skill("skill://acme/pdf-processing", [
-        mcp.SkillFile.text("SKILL.md", SKILL_MD),
-        mcp.SkillFile { path: "assets/logo.png", content: [0x89, 0x50, 0x4e, 0x47] },
+    let s = mcpx.skill("skill://acme/pdf-processing", [
+        mcpx.SkillFile.text("SKILL.md", SKILL_MD),
+        mcpx.SkillFile { path: "assets/logo.png", content: [0x89, 0x50, 0x4e, 0x47] },
     ])?
-    let resources = mcp.skill_resources([s.clone()])
+    let resources = mcpx.skill_resources([s.clone()])
     assert resources.len() == 2
     assert resources[0].name == "pdf-processing"
     assert resources[0].description == .Some("Extract, fill, and assemble PDF documents")
     assert resources[0].mime_type == .Some("text/markdown")
     assert resources[1].name == "logo.png"
-    let md = mcp.read_skill_file([s.clone()], "skill://acme/pdf-processing/SKILL.md") ?? return assert false
+    let md = mcpx.read_skill_file([s.clone()], "skill://acme/pdf-processing/SKILL.md") ?? return assert false
     assert md.text == .Some(SKILL_MD)
-    let png = mcp.read_skill_file([s.clone()], "skill://acme/pdf-processing/assets/logo.png") ?? return assert false
+    let png = mcpx.read_skill_file([s.clone()], "skill://acme/pdf-processing/assets/logo.png") ?? return assert false
     assert png.blob == .Some("iVBORw==")
-    assert mcp.read_skill_file([s], "skill://acme/pdf-processing/nope.md").is_none()
+    assert mcpx.read_skill_file([s], "skill://acme/pdf-processing/nope.md").is_none()
 }
 
 test "skills: a directory read lists direct children, subdirectories as inode/directory" {
-    let skills: Vec<mcp.Skill> = [pdf_skill()?]
-    let root = std.json.Value.parse(mcp.read_skill_directory(skills, std.json.Value.parse("{\"uri\":\"skill://pdf-processing\"}")?)?)?
+    let skills: Vec<mcpx.Skill> = [pdf_skill()?]
+    let root = std.json.Value.parse(mcpx.read_skill_directory(skills, std.json.Value.parse("{\"uri\":\"skill://pdf-processing\"}")?)?)?
     assert root.get("resources")?.at(0)?.get("uri")?.as_str() == .Some("skill://pdf-processing/SKILL.md")
     assert root.get("resources")?.at(1)?.get("uri")?.as_str() == .Some("skill://pdf-processing/templates")
     assert root.get("resources")?.at(1)?.get("mimeType")?.as_str() == .Some("inode/directory")
-    let sub = std.json.Value.parse(mcp.read_skill_directory(skills, std.json.Value.parse("{\"uri\":\"skill://pdf-processing/templates\"}")?)?)?
+    let sub = std.json.Value.parse(mcpx.read_skill_directory(skills, std.json.Value.parse("{\"uri\":\"skill://pdf-processing/templates\"}")?)?)?
     assert sub.get("resources")?.at(0)?.get("name")?.as_str() == .Some("invoice.md")
     assert sub.get("resources")?.at(1)?.get("uri")?.as_str() == .Some("skill://pdf-processing/templates/regional")
     for uri in ["skill://pdf-processing/SKILL.md", "skill://pdf-processing/nope", "skill://elsewhere"] {
-        let r = try mcp.read_skill_directory(skills, std.json.Value.parse("{\"uri\":${std.json.encode(uri)}}")?)
-        assert r is .Err(mcp.RpcError { code: -32602, .. })
+        let r = try mcpx.read_skill_directory(skills, std.json.Value.parse("{\"uri\":${std.json.encode(uri)}}")?)
+        assert r is .Err(jsonrpc.RpcError { code: -32602, .. })
     }
 }
 
 test "skills: skills/get answers a served skill and -32602 for any other URI" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let got = result_of_modern("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"skills/get\",\"params\":{\"uri\":\"skill://local-greeting/SKILL.md\",${META}}}")?
         assert got.get("skill")?.get("frontmatter")?.get("license")?.as_str() == .Some("MIT")
         assert got.get("resultType")?.as_str() == .Some("complete")
         assert got.get("cacheScope")?.as_str() == .Some("private")
         let missing = modern("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"skills/get\",\"params\":{\"uri\":\"skill://nope/SKILL.md\",${META}}}")?
         assert missing.body.contains("\"code\":-32602")
-        let caps = std.json.Value.parse(mcp.capabilities(mcp.conformance.server()))?
+        let caps = std.json.Value.parse(mcpx.capabilities(mcpx.conformance.server()))?
         assert caps.get("extensions")?.get("io.modelcontextprotocol/skills")?.get("directoryRead")?.as_bool() == .Some(true)
     }
 }
 
 test "skills: the fixture skills build" {
-    assert mcp.conformance.skills()?.len() == 2
+    assert mcpx.conformance.skills()?.len() == 2
 }
 
 test "skills: load_skills serves each directory holding a SKILL.md, nested ones too" {
@@ -111,7 +111,7 @@ test "skills: load_skills serves each directory holding a SKILL.md, nested ones 
         std.sys.Fs.write("/s/team/refunds/examples/email.md", std.bytes.of_str("Dear customer\n"))?
         std.sys.Fs.write("/s/team/refunds/examples/inner/SKILL.md", std.bytes.of_str("---\nname: inner\ndescription: Nested\n---\n"))?
         std.sys.Fs.write("/s/team/refunds/.hidden", std.bytes.of_str("x"))?
-        let skills = mcp.load_skills("/s", "skill://")?
+        let skills = mcpx.load_skills("/s", "skill://")?
         assert skills.len() == 2
         assert skills[0].uri() == "skill://team/refunds/SKILL.md"
         // The nested skill's files are supporting files of the one around it.
@@ -121,35 +121,35 @@ test "skills: load_skills serves each directory holding a SKILL.md, nested ones 
     }
 }
 
-test "embed: assets.blood matches fixtures/ (regenerate with mcp.embed.main)" {
-    // blood run mcp.embed.main -- --namespace mcp.assets -o assets.blood fixtures/skills fixtures/apps
+test "embed: assets.blood matches fixtures/ (regenerate with mcpx.embed.main)" {
+    // blood run mcpx.embed.main -- --namespace mcpx.assets -o assets.blood fixtures/skills fixtures/apps
     provide { std.sys.Host } {
-        assert mcp.embed.check(["fixtures/skills", "fixtures/apps"], "mcp.assets", "assets.blood")?
+        assert mcpx.embed.check(["fixtures/skills", "fixtures/apps"], "mcpx.assets", "assets.blood")?
     }
 }
 
 test "embed: embedded skills are the same skills as loaded from disk" {
     provide { std.sys.Host } {
-        let embedded = mcp.skills_of(mcp.assets.files(), "fixtures/skills", "skill://")?
-        let loaded = mcp.load_skills("fixtures/skills", "skill://")?
+        let embedded = mcpx.skills_of(mcpx.assets.files(), "fixtures/skills", "skill://")?
+        let loaded = mcpx.load_skills("fixtures/skills", "skill://")?
         assert embedded.len() == 2
         assert embedded.len() == loaded.len()
         for i in 0..embedded.len() {
-            assert mcp.skill_entry(embedded[i]) == mcp.skill_entry(loaded[i])
+            assert mcpx.skill_entry(embedded[i]) == mcpx.skill_entry(loaded[i])
         }
     }
 }
 
 test "embed: literals escape what Blood strings interpolate or end on" {
-    assert mcp.embed.literal("a\"b\\c$$d\n\u{1}") == "\"a\\\"b\\\\c$$$$d\\n\\u{01}\""
-    let files: Vec<mcp.AssetFile> = [
-        mcp.AssetFile { path: "x/a.txt", content: std.bytes.of_str("hi") },
-        mcp.AssetFile { path: "x/logo.png", content: std.slice.to_vec([0x89u8, 0xff]) },
+    assert mcpx.embed.literal("a\"b\\c$$d\n\u{1}") == "\"a\\\"b\\\\c$$$$d\\n\\u{01}\""
+    let files: Vec<mcpx.AssetFile> = [
+        mcpx.AssetFile { path: "x/a.txt", content: std.bytes.of_str("hi") },
+        mcpx.AssetFile { path: "x/logo.png", content: std.slice.to_vec([0x89u8, 0xff]) },
     ]
-    let src = mcp.embed.source(files, "demo")
-    assert src.contains("mcp.AssetFile { path: \"x/a.txt\", content: std.bytes.of_str(\"hi\") }")
+    let src = mcpx.embed.source(files, "demo")
+    assert src.contains("mcpx.AssetFile { path: \"x/a.txt\", content: std.bytes.of_str(\"hi\") }")
     assert !src.contains("pub const")
     assert src.contains("content: std.slice.to_vec([0x89, 0xffu8])")
-    assert mcp.asset_text(files, "x/a.txt") == .Some("hi")
-    assert mcp.asset_text(files, "x/logo.png").is_none()
+    assert mcpx.asset_text(files, "x/a.txt") == .Some("hi")
+    assert mcpx.asset_text(files, "x/logo.png").is_none()
 }

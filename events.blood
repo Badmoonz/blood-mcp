@@ -4,37 +4,37 @@
 /// webhook (`events/subscribe`), as the event type offers. The extension is defined for
 /// 2026-07-28.
 ///
-/// An event type's events come from its check function, `mcp.Events.check`: given a
+/// An event type's events come from its check function, `mcpx.Events.check`: given a
 /// subscription's arguments and cursor, it answers the events since the cursor and the position
 /// after them. With no cursor it answers the current position and no events ("start from now").
 /// Poll requests call it directly; each push stream and webhook subscription calls it every
 /// `check_ms`, sooner while it says `has_more`.
-namespace mcp
+namespace mcpx
 
-pub const mcp.EVENTS_EXTENSION: str = "io.modelcontextprotocol/events"
+pub const mcpx.EVENTS_EXTENSION: str = "io.modelcontextprotocol/events"
 
 /// SEP-3415's error codes. They are general-purpose: named for reuse across MCP.
 /// `NotFound`: an unknown event name, or no webhook subscription matching the key.
-pub const mcp.NOT_FOUND: i64 = -32023
+pub const mcpx.NOT_FOUND: i32 = -32023
 /// `Forbidden`: the principal may not subscribe with these arguments, or lost access.
-pub const mcp.ACCESS_FORBIDDEN: i64 = -32024
+pub const mcpx.ACCESS_FORBIDDEN: i32 = -32024
 /// `ResourceExhausted`: a server limit or quota was reached.
-pub const mcp.RESOURCE_EXHAUSTED: i64 = -32025
+pub const mcpx.RESOURCE_EXHAUSTED: i32 = -32025
 /// `Unsupported`: a well-formed request for something not offered here, such as a delivery mode.
-pub const mcp.UNSUPPORTED: i64 = -32026
+pub const mcpx.UNSUPPORTED: i32 = -32026
 /// `CallbackEndpointError`: a webhook endpoint failed verification or couldn't be reached.
-pub const mcp.CALLBACK_ENDPOINT_ERROR: i64 = -32027
+pub const mcpx.CALLBACK_ENDPOINT_ERROR: i32 = -32027
 
 /// The `_meta` key that tags a push stream's notifications with its subscription id.
-pub const mcp.SUBSCRIPTION_ID_META: str = "io.modelcontextprotocol/subscriptionId"
+pub const mcpx.SUBSCRIPTION_ID_META: str = "io.modelcontextprotocol/subscriptionId"
 
 /// The most events one poll, or one check of a push stream or webhook, returns when the client
 /// sets no `maxEvents`.
-pub const mcp.DEFAULT_MAX_EVENTS: u64 = 100
+pub const mcpx.DEFAULT_MAX_EVENTS: u64 = 100
 
 /// How a client can receive an event type's events.
 @derive(Copy, Eq, std.Show)
-pub enum mcp.Delivery {
+pub enum mcpx.Delivery {
     /// `events/poll`: request and response, no server state.
     Poll
     /// `events/stream`: a long-lived request whose response carries the events.
@@ -44,7 +44,7 @@ pub enum mcp.Delivery {
 }
 
 /// The mode's name on the wire.
-pub fn mcp.Delivery.wire(d: mcp.Delivery) -> str {
+pub fn mcpx.Delivery.wire(d: mcpx.Delivery) -> str {
     match d {
         .Poll => "poll",
         .Push => "push",
@@ -53,17 +53,17 @@ pub fn mcp.Delivery.wire(d: mcp.Delivery) -> str {
 }
 
 /// An event type a server offers: an entry of `events/list`.
-pub struct mcp.EventType {
+pub struct mcpx.EventType {
     /// Such as `incident.created`.
     pub name: str
     pub description: str = ""
-    /// JSON Schema of the subscription arguments (JSON text). `@derive(mcp.JsonSchema)` on the
-    /// arguments struct writes it: `MyArgs.json_schema()`.
+    /// JSON Schema of the subscription arguments (JSON text). `@derive(std.JsonSchema)` on the
+    /// arguments struct writes it: `MyArgs.json_schema().encode()`.
     pub input_schema: str = "{\"type\":\"object\"}"
     /// JSON Schema of each event's `data` (JSON text).
     pub payload_schema: str = "{\"type\":\"object\"}"
     /// The modes it offers. Webhook is offered only when the server has webhooks set up.
-    pub delivery: Vec<mcp.Delivery> = [mcp.Delivery.Poll, mcp.Delivery.Push, mcp.Delivery.Webhook]
+    pub delivery: Vec<mcpx.Delivery> = [mcpx.Delivery.Poll, mcpx.Delivery.Push, mcpx.Delivery.Webhook]
     /// How long a poll client is told to wait before polling again (`nextPollMs`).
     pub poll_ms: u64 = 30_000
     /// How often a push stream or webhook subscription checks for new events.
@@ -73,7 +73,7 @@ pub struct mcp.EventType {
 }
 
 /// Whether `t` offers delivery mode `d`.
-pub fn mcp.EventType.offers(t: mcp.EventType, d: mcp.Delivery) -> bool {
+pub fn mcpx.EventType.offers(t: mcpx.EventType, d: mcpx.Delivery) -> bool {
     for m in t.delivery {
         if m == d { return true }
     }
@@ -81,7 +81,7 @@ pub fn mcp.EventType.offers(t: mcp.EventType, d: mcp.Delivery) -> bool {
 }
 
 /// What a check function is asked.
-pub struct mcp.EventRequest {
+pub struct mcpx.EventRequest {
     /// The event type.
     pub name: str
     /// The subscription's `arguments` object.
@@ -92,12 +92,12 @@ pub struct mcp.EventRequest {
     pub max_age_ms: Option<u64> = .None
     /// The most events to answer; set `has_more` when more are ready.
     pub max_events: u64 = 100
-    /// The subscriber's principal (`mcp.Principal` as JSON text), or `""` when unauthenticated.
+    /// The subscriber's principal (`mcpx.Principal` as JSON text), or `""` when unauthenticated.
     pub principal: str = ""
 }
 
 /// An event a check function found.
-pub struct mcp.EventEmit {
+pub struct mcpx.EventEmit {
     /// The payload: a JSON object (text) matching the event type's `payload_schema`.
     pub data: str
     /// The upstream event's own id when it has one (a message id, a delivery GUID), so clients
@@ -112,8 +112,8 @@ pub struct mcp.EventEmit {
 
 /// A check function's answer: the events since the cursor it was given, and the position after
 /// them (`None` for an event type that can't replay).
-pub struct mcp.EventBatch {
-    pub events: Vec<mcp.EventEmit> = []
+pub struct mcpx.EventBatch {
+    pub events: Vec<mcpx.EventEmit> = []
     pub cursor: Option<str> = .None
     /// Events were skipped: the cursor was too old, or `max_age_ms` cut in.
     pub truncated: bool = false
@@ -122,7 +122,7 @@ pub struct mcp.EventBatch {
 }
 
 /// Why a check function can't serve a subscription.
-pub enum mcp.EventError {
+pub enum mcpx.EventError {
     /// The arguments don't match the event type's `input_schema` (`-32602`).
     InvalidParams { message: str }
     /// No such event type (`-32023`).
@@ -137,31 +137,31 @@ pub enum mcp.EventError {
     /// push stream reports it (`notifications/events/error`) and checks again later.
     Upstream { message: str, data: str }
     /// A failure with its own JSON-RPC error. A push stream reports it and checks again later.
-    Failed { code: i64, message: str, data: str }
+    Failed { error: jsonrpc.RpcError }
 }
 
 /// `e` as a JSON-RPC error.
-pub fn mcp.EventError.rpc(e: mcp.EventError) -> mcp.RpcError {
+pub fn mcpx.EventError.rpc(e: mcpx.EventError) -> jsonrpc.RpcError {
     match e.clone() {
-        .InvalidParams { message } => mcp.RpcError { code: mcp.INVALID_PARAMS, message },
-        .NotFound => mcp.RpcError { code: mcp.NOT_FOUND, message: "Unknown event type", data: "{\"kind\":\"event\"}" },
-        .Forbidden { reason } => mcp.RpcError { code: mcp.ACCESS_FORBIDDEN, message: "Forbidden", data: "{\"reason\":${std.json.encode(reason)}}" },
+        .InvalidParams { message } => jsonrpc.RpcError { code: jsonrpc.ERR_INVALID_PARAMS, message },
+        .NotFound => jsonrpc.RpcError { code: mcpx.NOT_FOUND, message: "Unknown event type", data: .Some("{\"kind\":\"event\"}") },
+        .Forbidden { reason } => jsonrpc.RpcError { code: mcpx.ACCESS_FORBIDDEN, message: "Forbidden", data: .Some("{\"reason\":${std.json.encode(reason)}}") },
         .ResourceExhausted { limit, max } => {
             let data = if max > 0 { "{\"limit\":${std.json.encode(limit)},\"max\":${max}}" } else { "{\"limit\":${std.json.encode(limit)}}" }
-            mcp.RpcError { code: mcp.RESOURCE_EXHAUSTED, message: "ResourceExhausted", data }
+            jsonrpc.RpcError { code: mcpx.RESOURCE_EXHAUSTED, message: "ResourceExhausted", data: .Some(data) }
         },
         .Unsupported { feature, value } => {
             let data = if value.is_empty() { "{\"feature\":${std.json.encode(feature)}}" } else { "{\"feature\":${std.json.encode(feature)},\"value\":${std.json.encode(value)}}" }
-            mcp.RpcError { code: mcp.UNSUPPORTED, message: "Unsupported", data }
+            jsonrpc.RpcError { code: mcpx.UNSUPPORTED, message: "Unsupported", data: .Some(data) }
         },
-        .Upstream { message, data } => mcp.RpcError { code: mcp.INTERNAL_ERROR, message, data },
-        .Failed { code, message, data } => mcp.RpcError { code, message, data },
+        .Upstream { message, data } => jsonrpc.RpcError { code: jsonrpc.ERR_INTERNAL_ERROR, message, data: if data.is_empty() { .None } else { .Some(data) } },
+        .Failed { error } => error,
     }
 }
 
 /// Whether a push stream or webhook subscription goes on after `e`: it reports the failure and
 /// checks again later. Other errors end it.
-pub fn mcp.EventError.recoverable(e: mcp.EventError) -> bool {
+pub fn mcpx.EventError.recoverable(e: mcpx.EventError) -> bool {
     match e {
         .Upstream { .. } | .Failed { .. } => true,
         _ => false,
@@ -169,32 +169,32 @@ pub fn mcp.EventError.recoverable(e: mcp.EventError) -> bool {
 }
 
 /// The event types a server offers and the check function that reads their events.
-pub shareable service mcp.Events {
-    fn list() -> Vec<mcp.EventType>;
+pub shareable service mcpx.Events {
+    fn list() -> Vec<mcpx.EventType>;
     /// Fails `InvalidParams` when `arguments` don't fit event type `name`, without reading
     /// anything: a webhook subscription is checked with it before its endpoint is contacted.
-    fn validate(name: str, arguments: std.json.Value) fails { mcp.EventError };
+    fn validate(name: str, arguments: std.json.Value) fails { mcpx.EventError };
     /// The events of `req.name` since `req.cursor`, and the position after them.
-    fn check(req: mcp.EventRequest) -> mcp.EventBatch fails { mcp.EventError };
+    fn check(req: mcpx.EventRequest) -> mcpx.EventBatch fails { mcpx.EventError };
 }
 
 /// No event types.
-pub layer mcp.Events.None: mcp.Events {
-    fn list() -> Vec<mcp.EventType> { [] }
-    fn validate(_name: str, _arguments: std.json.Value) fails { mcp.EventError } { fail mcp.EventError.NotFound }
-    fn check(_req: mcp.EventRequest) -> mcp.EventBatch fails { mcp.EventError } { fail mcp.EventError.NotFound }
+pub layer mcpx.Events.None: mcpx.Events {
+    fn list() -> Vec<mcpx.EventType> { [] }
+    fn validate(_name: str, _arguments: std.json.Value) fails { mcpx.EventError } { fail mcpx.EventError.NotFound }
+    fn check(_req: mcpx.EventRequest) -> mcpx.EventBatch fails { mcpx.EventError } { fail mcpx.EventError.NotFound }
 }
 
 /// Decodes a subscription's `arguments` as `T`, failing `InvalidParams` when they don't fit.
-pub fn mcp.event_args<T: std.Json>(arguments: std.json.Value) -> T fails { mcp.EventError } {
+pub fn mcpx.event_args<T: std.Json>(arguments: std.json.Value) -> T fails { mcpx.EventError } {
     let text = if arguments.is_null() { "{}" } else { arguments.encode() }
     std.json.decode<T>(text) catch {
-        std.json.Bad { .. } => fail mcp.EventError.InvalidParams { message: "the arguments don't match the event type's inputSchema" },
+        std.json.Bad { .. } => fail mcpx.EventError.InvalidParams { message: "the arguments don't match the event type's inputSchema" },
     }
 }
 
 /// An event as a poll result lists it and a push stream or webhook delivers it.
-pub struct mcp.EventOccurrence {
+pub struct mcpx.EventOccurrence {
     pub event_id: str
     pub name: str
     /// RFC 3339.
@@ -207,15 +207,15 @@ pub struct mcp.EventOccurrence {
 }
 
 /// `o` as an `EventOccurrence` object; `with_cursor` adds its `cursor`.
-pub fn mcp.occurrence_json(o: mcp.EventOccurrence, with_cursor: bool) -> str {
+pub fn mcpx.occurrence_json(o: mcpx.EventOccurrence, with_cursor: bool) -> str {
     let out = "{\"eventId\":${std.json.encode(o.event_id)},\"name\":${std.json.encode(o.name)},\"timestamp\":${std.json.encode(o.timestamp)},\"data\":${o.data}"
-    if with_cursor { out.push(",\"cursor\":${mcp.cursor_json(o.cursor)}") }
+    if with_cursor { out.push(",\"cursor\":${mcpx.cursor_json(o.cursor)}") }
     out.push("}")
     out
 }
 
 /// A cursor on the wire: a string, or `null`.
-pub fn mcp.cursor_json(c: Option<str>) -> str {
+pub fn mcpx.cursor_json(c: Option<str>) -> str {
     match c {
         .Some(s) => std.json.encode(s),
         .None => "null",
@@ -224,27 +224,27 @@ pub fn mcp.cursor_json(c: Option<str>) -> str {
 
 /// The events read for one subscription: from `start`, up to `end`. Each event carries its own
 /// cursor.
-pub struct mcp.EventRead {
+pub struct mcpx.EventRead {
     pub start: Option<str>
-    pub events: Vec<mcp.EventOccurrence>
+    pub events: Vec<mcpx.EventOccurrence>
     pub end: Option<str>
     pub truncated: bool
     pub has_more: bool
 }
 
 /// The event type `name`, if the server offers it.
-pub fn mcp.event_type(name: str) -> Option<mcp.EventType> needs { mcp.Events } {
-    for t in mcp.Events.list() {
+pub fn mcpx.event_type(name: str) -> Option<mcpx.EventType> needs { mcpx.Events } {
+    for t in mcpx.Events.list() {
         if t.name == name { return .Some(t.clone()) }
     }
     .None
 }
 
 /// Runs the check function for `req` and gives each event its id, timestamp and cursor.
-pub fn mcp.read_events(req: mcp.EventRequest) -> mcp.EventRead needs { mcp.Events, std.sys.Clock, std.sys.Random } fails { mcp.EventError } {
-    let batch = mcp.Events.check(req)?
+pub fn mcpx.read_events(req: mcpx.EventRequest) -> mcpx.EventRead needs { mcpx.Events, std.sys.Clock, std.sys.Random } fails { mcpx.EventError } {
+    let batch = mcpx.Events.check(req)?
     let now = std.time.format_rfc3339(std.sys.Clock.wall())
-    let out: Vec<mcp.EventOccurrence> = []
+    let out: Vec<mcpx.EventOccurrence> = []
     let previous = req.cursor.clone()
     let last = batch.events.len()
     for i in 0..last {
@@ -253,9 +253,9 @@ pub fn mcp.read_events(req: mcp.EventRequest) -> mcp.EventRead needs { mcp.Event
             .Some(c) => Option<str>.Some(c),
             .None => if i + 1 == last { batch.cursor.clone() } else { previous.clone() },
         }
-        let id = if e.event_id.is_empty() { mcp.random_id() } else { e.event_id.clone() }
+        let id = if e.event_id.is_empty() { mcpx.random_id() } else { e.event_id.clone() }
         let data = if e.data.is_empty() { "{}" } else { e.data.clone() }
-        out.push(mcp.EventOccurrence {
+        out.push(mcpx.EventOccurrence {
             event_id: id,
             name: req.name.clone(),
             timestamp: if e.timestamp.is_empty() { now.clone() } else { e.timestamp.clone() },
@@ -265,18 +265,18 @@ pub fn mcp.read_events(req: mcp.EventRequest) -> mcp.EventRead needs { mcp.Event
         previous = position
     }
     let start = if out.is_empty() { batch.cursor.clone() } else { req.cursor.clone() }
-    mcp.EventRead { start, events: out, end: batch.cursor.clone(), truncated: batch.truncated, has_more: batch.has_more }
+    mcpx.EventRead { start, events: out, end: batch.cursor.clone(), truncated: batch.truncated, has_more: batch.has_more }
 }
 
 /// 128 random bits as hex.
-priv fn mcp.random_id() -> str needs { std.sys.Random } {
+priv fn mcpx.random_id() -> str needs { std.sys.Random } {
     let bytes = std.sys.Random.bytes(16) ?? [0u8; 16].to_vec()
     std.enc.hex_str_in(bytes.view_of(), .Lower)
 }
 
 /// What a poll, push or webhook request names: the event type, its arguments, and where to
 /// read from.
-pub struct mcp.EventSubscription {
+pub struct mcpx.EventSubscription {
     pub name: str
     pub arguments: std.json.Value
     pub cursor: Option<str> = .None
@@ -285,40 +285,40 @@ pub struct mcp.EventSubscription {
 
 /// The subscription in `params`: `name`, `arguments` (an object; absent is `{}`), `cursor` (a
 /// string or `null`; absent is `null`) and `maxAgeMs`.
-pub fn mcp.subscription_of(params: std.json.Value) -> mcp.EventSubscription fails { mcp.RpcError } {
-    let name = (params.get_view("name") ?? std.json.Value.Null).as_str() ?? fail mcp.RpcError.invalid_params("name must be the event type's name")
+pub fn mcpx.subscription_of(params: std.json.Value) -> mcpx.EventSubscription fails { jsonrpc.RpcError } {
+    let name = (params.get_view("name") ?? std.json.Value.Null).as_str() ?? fail jsonrpc.RpcError.invalid_params("name must be the event type's name")
     let arguments = params.get("arguments") ?? std.json.Value.parse("{}") ?? std.json.Value.Null
-    if !arguments.is_object() { fail mcp.RpcError.invalid_params("arguments must be an object") }
+    if !arguments.is_object() { fail jsonrpc.RpcError.invalid_params("arguments must be an object") }
     let cursor: Option<str> = match params.get_view("cursor") {
         .None => Option<str>.None,
         .Some(c) => {
-            if c.is_null() { Option<str>.None } else { Option<str>.Some(c.as_str() ?? fail mcp.RpcError.invalid_params("cursor must be a string or null")) }
+            if c.is_null() { Option<str>.None } else { Option<str>.Some(c.as_str() ?? fail jsonrpc.RpcError.invalid_params("cursor must be a string or null")) }
         },
     }
-    let max_age = mcp.optional_u64(params, "maxAgeMs")?
-    mcp.EventSubscription { name, arguments, cursor, max_age_ms: max_age }
+    let max_age = mcpx.optional_u64(params, "maxAgeMs")?
+    mcpx.EventSubscription { name, arguments, cursor, max_age_ms: max_age }
 }
 
 /// The non-negative integer at `key`, if present and not `null`.
-priv fn mcp.optional_u64(params: std.json.Value, key: str) -> Option<u64> fails { mcp.RpcError } {
+priv fn mcpx.optional_u64(params: std.json.Value, key: str) -> Option<u64> fails { jsonrpc.RpcError } {
     match params.get_view(key) {
         .None => .None,
         .Some(v) => {
             if v.is_null() { return .None }
-            .Some(v.as_u64() ?? fail mcp.RpcError.invalid_params("${key} must be a non-negative integer"))
+            .Some(v.as_u64() ?? fail jsonrpc.RpcError.invalid_params("${key} must be a non-negative integer"))
         },
     }
 }
 
 /// The event type a request names, offering `mode`: `NotFound` or `Unsupported` otherwise.
-pub fn mcp.event_for(name: str, mode: mcp.Delivery) -> mcp.EventType needs { mcp.Events } fails { mcp.EventError } {
-    let t = mcp.event_type(name) ?? fail mcp.EventError.NotFound
-    if !t.offers(mode) { fail mcp.EventError.Unsupported { feature: "deliveryMode", value: mode.wire() } }
+pub fn mcpx.event_for(name: str, mode: mcpx.Delivery) -> mcpx.EventType needs { mcpx.Events } fails { mcpx.EventError } {
+    let t = mcpx.event_type(name) ?? fail mcpx.EventError.NotFound
+    if !t.offers(mode) { fail mcpx.EventError.Unsupported { feature: "deliveryMode", value: mode.wire() } }
     t
 }
 
 /// An event type's descriptor as `events/list` lists it, offering `modes`.
-pub fn mcp.descriptor_json(t: mcp.EventType, modes: Vec<mcp.Delivery>) -> str {
+pub fn mcpx.descriptor_json(t: mcpx.EventType, modes: Vec<mcpx.Delivery>) -> str {
     let out = "{\"name\":${std.json.encode(t.name)}"
     if !t.description.is_empty() { out.push(",\"description\":${std.json.encode(t.description)}") }
     let wire = modes.map { m => std.json.encode(m.wire()) }
@@ -329,8 +329,8 @@ pub fn mcp.descriptor_json(t: mcp.EventType, modes: Vec<mcp.Delivery>) -> str {
 }
 
 /// The modes `t` offers on this server: webhook only when `webhooks` is on.
-pub fn mcp.offered_modes(t: mcp.EventType, webhooks: bool) -> Vec<mcp.Delivery> {
-    let out: Vec<mcp.Delivery> = []
+pub fn mcpx.offered_modes(t: mcpx.EventType, webhooks: bool) -> Vec<mcpx.Delivery> {
+    let out: Vec<mcpx.Delivery> = []
     for m in t.delivery {
         if m is .Webhook && !webhooks { continue }
         if !out.contains(m) { out.push(m) }
@@ -341,43 +341,43 @@ pub fn mcp.offered_modes(t: mcp.EventType, webhooks: bool) -> Vec<mcp.Delivery> 
 /// The `events/list` result. ChatGPT's dialect (`chatgpt`) takes webhook delivery alone, and
 /// its own examples list only that: an event type offers webhook alone, and one without it
 /// isn't listed.
-priv fn mcp.events_list(webhooks: bool, chatgpt: bool) -> str needs { mcp.Events } {
+priv fn mcpx.events_list(webhooks: bool, chatgpt: bool) -> str needs { mcpx.Events } {
     let listed: Vec<str> = []
-    for t in mcp.Events.list() {
-        let modes = mcp.offered_modes(t, webhooks)
-        if chatgpt { modes = if modes.contains(mcp.Delivery.Webhook) { [mcp.Delivery.Webhook] } else { [] } }
+    for t in mcpx.Events.list() {
+        let modes = mcpx.offered_modes(t, webhooks)
+        if chatgpt { modes = if modes.contains(mcpx.Delivery.Webhook) { [mcpx.Delivery.Webhook] } else { [] } }
         if modes.is_empty() { continue }
-        listed.push(mcp.descriptor_json(t, modes))
+        listed.push(mcpx.descriptor_json(t, modes))
     }
     "{\"events\":[${std.text.join(listed, ",")}]}"
 }
 
 /// The `events/poll` result for `params`, read for `principal`.
-pub fn mcp.events_poll(params: std.json.Value, principal: str) -> str needs { mcp.Events, std.sys.Clock, std.sys.Random } fails { mcp.RpcError } {
-    let sub = mcp.subscription_of(params)?
-    let max_events = match mcp.optional_u64(params, "maxEvents")? {
+pub fn mcpx.events_poll(params: std.json.Value, principal: str) -> str needs { mcpx.Events, std.sys.Clock, std.sys.Random } fails { jsonrpc.RpcError } {
+    let sub = mcpx.subscription_of(params)?
+    let max_events = match mcpx.optional_u64(params, "maxEvents")? {
         .Some(n) => {
-            if n == 0 { fail mcp.RpcError.invalid_params("maxEvents must be at least 1") }
+            if n == 0 { fail jsonrpc.RpcError.invalid_params("maxEvents must be at least 1") }
             n
         },
-        .None => mcp.DEFAULT_MAX_EVENTS,
+        .None => mcpx.DEFAULT_MAX_EVENTS,
     }
     let read = try {
-        let t = mcp.event_for(sub.name, .Poll)?
-        let r = mcp.read_events(mcp.EventRequest { name: sub.name.clone(), arguments: sub.arguments.clone(), cursor: sub.cursor.clone(), max_age_ms: sub.max_age_ms, max_events, principal: principal.clone() })?
+        let t = mcpx.event_for(sub.name, .Poll)?
+        let r = mcpx.read_events(mcpx.EventRequest { name: sub.name.clone(), arguments: sub.arguments.clone(), cursor: sub.cursor.clone(), max_age_ms: sub.max_age_ms, max_events, principal: principal.clone() })?
         (t, r)
     }
     let (t, r) = match read {
         .Ok(v) => v,
         .Err(e) => fail e.rpc(),
     }
-    let events = r.events.map { o => mcp.occurrence_json(o, false) }
-    "{\"events\":[${std.text.join(events, ",")}],\"cursor\":${mcp.cursor_json(r.end)},\"truncated\":${r.truncated},\"hasMore\":${r.has_more},\"nextPollMs\":${t.poll_ms}}"
+    let events = r.events.map { o => mcpx.occurrence_json(o, false) }
+    "{\"events\":[${std.text.join(events, ",")}],\"cursor\":${mcpx.cursor_json(r.end)},\"truncated\":${r.truncated},\"hasMore\":${r.has_more},\"nextPollMs\":${t.poll_ms}}"
 }
 
 /// The heartbeat interval granted for a push stream: the client's `heartbeatMs` within
 /// `[1 s, 5 min]`, else `default_ms`.
-pub fn mcp.granted_heartbeat(params: std.json.Value, default_ms: u64) -> u64 {
+pub fn mcpx.granted_heartbeat(params: std.json.Value, default_ms: u64) -> u64 {
     let asked = (params.get_view("heartbeatMs") ?? std.json.Value.Null).as_u64() ?? return default_ms
     if asked < 1_000 { return 1_000 }
     if asked > 300_000 { return 300_000 }
@@ -385,65 +385,64 @@ pub fn mcp.granted_heartbeat(params: std.json.Value, default_ms: u64) -> u64 {
 }
 
 /// A notification on push stream `id` (the `events/stream` request's id, JSON text).
-pub fn mcp.event_notification(method: str, fields: str, id: str) -> str {
-    let meta = "\"_meta\":{\"${mcp.SUBSCRIPTION_ID_META}\":${id}}"
+pub fn mcpx.event_notification(method: str, fields: str, id: str) -> str {
+    let meta = "\"_meta\":{\"${mcpx.SUBSCRIPTION_ID_META}\":${id}}"
     let params = if fields.is_empty() { "{${meta}}" } else { "{${fields},${meta}}" }
-    mcp.notification(method, params)
+    mcpx.notification(method, params)
 }
 
 /// `notifications/events/active`.
-pub fn mcp.active_notification(cursor: Option<str>, truncated: bool, heartbeat_ms: u64, id: str) -> str {
-    mcp.event_notification("notifications/events/active", "\"cursor\":${mcp.cursor_json(cursor)},\"truncated\":${truncated},\"heartbeatMs\":${heartbeat_ms}", id)
+pub fn mcpx.active_notification(cursor: Option<str>, truncated: bool, heartbeat_ms: u64, id: str) -> str {
+    mcpx.event_notification("notifications/events/active", "\"cursor\":${mcpx.cursor_json(cursor)},\"truncated\":${truncated},\"heartbeatMs\":${heartbeat_ms}", id)
 }
 
 /// `notifications/events/event`.
-pub fn mcp.event_occurred_notification(o: mcp.EventOccurrence, id: str) -> str {
-    let body = mcp.occurrence_json(o, true)
-    mcp.event_notification("notifications/events/event", body[1..body.len() - 1].clone(), id)
+pub fn mcpx.event_occurred_notification(o: mcpx.EventOccurrence, id: str) -> str {
+    let body = mcpx.occurrence_json(o, true)
+    mcpx.event_notification("notifications/events/event", body[1..body.len() - 1].clone(), id)
 }
 
 /// `notifications/events/heartbeat`.
-pub fn mcp.heartbeat_notification(cursor: Option<str>, id: str) -> str {
-    mcp.event_notification("notifications/events/heartbeat", "\"cursor\":${mcp.cursor_json(cursor)}", id)
+pub fn mcpx.heartbeat_notification(cursor: Option<str>, id: str) -> str {
+    mcpx.event_notification("notifications/events/heartbeat", "\"cursor\":${mcpx.cursor_json(cursor)}", id)
 }
 
 /// `notifications/events/error` (`terminated`: `notifications/events/terminated`).
-pub fn mcp.event_error_notification(e: mcp.RpcError, terminated: bool, id: str) -> str {
+pub fn mcpx.event_error_notification(e: jsonrpc.RpcError, terminated: bool, id: str) -> str {
     let method = if terminated { "notifications/events/terminated" } else { "notifications/events/error" }
-    let data = if e.data.is_empty() { "" } else { ",\"data\":${e.data}" }
-    mcp.event_notification(method, "\"error\":{\"code\":${e.code},\"message\":${std.json.encode(e.message)}${data}}", id)
+    mcpx.event_notification(method, "\"error\":${mcpx.error_json(e)}", id)
 }
 
 /// The `StreamEventsResult` that ends push stream `id` when the server ends it.
-pub fn mcp.stream_events_result(id: str) -> str {
-    "{\"resultType\":\"complete\",\"_meta\":{\"${mcp.SUBSCRIPTION_ID_META}\":${id}}}"
+pub fn mcpx.stream_events_result(id: str) -> str {
+    "{\"resultType\":\"complete\",\"_meta\":{\"${mcpx.SUBSCRIPTION_ID_META}\":${id}}}"
 }
 
-/// A push subscription opened and its first read done: what `mcp.push_events` follows.
-pub struct mcp.PushStart {
-    pub event: mcp.EventType
-    pub sub: mcp.EventSubscription
-    pub first: mcp.EventRead
+/// A push subscription opened and its first read done: what `mcpx.push_events` follows.
+pub struct mcpx.PushStart {
+    pub event: mcpx.EventType
+    pub sub: mcpx.EventSubscription
+    pub first: mcpx.EventRead
     pub heartbeat_ms: u64
 }
 
 /// Opens a push subscription for `params`: checks it and reads from its cursor. Fails with the
 /// JSON-RPC error to answer at once, before any stream is opened.
-pub fn mcp.open_push(params: std.json.Value, principal: str, heartbeat_ms: u64) -> mcp.PushStart needs { mcp.Events, std.sys.Clock, std.sys.Random } fails { mcp.RpcError } {
-    let sub = mcp.subscription_of(params)?
+pub fn mcpx.open_push(params: std.json.Value, principal: str, heartbeat_ms: u64) -> mcpx.PushStart needs { mcpx.Events, std.sys.Clock, std.sys.Random } fails { jsonrpc.RpcError } {
+    let sub = mcpx.subscription_of(params)?
     let opened = try {
-        let t = mcp.event_for(sub.name, .Push)?
-        let r = mcp.read_events(mcp.EventRequest { name: sub.name.clone(), arguments: sub.arguments.clone(), cursor: sub.cursor.clone(), max_age_ms: sub.max_age_ms, principal: principal.clone() })?
+        let t = mcpx.event_for(sub.name, .Push)?
+        let r = mcpx.read_events(mcpx.EventRequest { name: sub.name.clone(), arguments: sub.arguments.clone(), cursor: sub.cursor.clone(), max_age_ms: sub.max_age_ms, principal: principal.clone() })?
         (t, r)
     }
     match opened {
-        .Ok((t, first)) => mcp.PushStart { event: t, sub, first, heartbeat_ms: mcp.granted_heartbeat(params, heartbeat_ms) },
+        .Ok((t, first)) => mcpx.PushStart { event: t, sub, first, heartbeat_ms: mcpx.granted_heartbeat(params, heartbeat_ms) },
         .Err(e) => fail e.rpc(),
     }
 }
 
-/// Where a followed push subscription is: what `mcp.push_step` advances.
-pub struct mcp.PushState {
+/// Where a followed push subscription is: what `mcpx.push_step` advances.
+pub struct mcpx.PushState {
     pub name: str
     pub arguments: std.json.Value
     pub principal: str
@@ -459,8 +458,8 @@ pub struct mcp.PushState {
     pub last_sent: u64
 }
 
-/// What one `mcp.push_step` sends, and whether the subscription is over.
-pub struct mcp.PushStep {
+/// What one `mcpx.push_step` sends, and whether the subscription is over.
+pub struct mcpx.PushStep {
     /// The notifications to send, in order.
     pub texts: Vec<str>
     /// The final response, when the server ended the subscription.
@@ -469,12 +468,12 @@ pub struct mcp.PushStep {
 
 /// Starts following push subscription `start`: answers its state and the first notifications
 /// (tagged with `id`) to send.
-pub fn mcp.push_begin(start: mcp.PushStart, id: str, principal: str) -> (mcp.PushState, Vec<str>) needs { std.sys.Clock } {
+pub fn mcpx.push_begin(start: mcpx.PushStart, id: str, principal: str) -> (mcpx.PushState, Vec<str>) needs { std.sys.Clock } {
     let first = start.first
-    let texts: Vec<str> = [mcp.active_notification(first.start, first.truncated, start.heartbeat_ms, id)]
-    for o in first.events { texts.push(mcp.event_occurred_notification(o, id)) }
+    let texts: Vec<str> = [mcpx.active_notification(first.start, first.truncated, start.heartbeat_ms, id)]
+    for o in first.events { texts.push(mcpx.event_occurred_notification(o, id)) }
     let now = std.sys.Clock.now()
-    let state = mcp.PushState {
+    let state = mcpx.PushState {
         name: start.sub.name.clone(),
         arguments: start.sub.arguments.clone(),
         principal: principal.clone(),
@@ -490,42 +489,42 @@ pub fn mcp.push_begin(start: mcp.PushStart, id: str, principal: str) -> (mcp.Pus
 }
 
 /// When (`std.sys.Clock.now()`, ns) `state` next has something to do: a check or a heartbeat.
-pub fn mcp.push_due(state: mcp.PushState) -> u64 {
+pub fn mcpx.push_due(state: mcpx.PushState) -> u64 {
     std.num.min(state.next_check, state.last_sent + state.heartbeat_ms * 1_000_000)
 }
 
 /// Advances `state` at `now`: checks for events when a check is due, else sends a heartbeat
-/// when one is. Answers nothing to send before `mcp.push_due`.
-pub fn mcp.push_step(mut state: mcp.PushState, now: u64) -> mcp.PushStep needs { mcp.Events, std.sys.Clock, std.sys.Random } {
+/// when one is. Answers nothing to send before `mcpx.push_due`.
+pub fn mcpx.push_step(mut state: mcpx.PushState, now: u64) -> mcpx.PushStep needs { mcpx.Events, std.sys.Clock, std.sys.Random } {
     let texts: Vec<str> = []
     if now >= state.next_check {
-        let req = mcp.EventRequest { name: state.name.clone(), arguments: state.arguments.clone(), cursor: state.position.clone(), principal: state.principal.clone() }
-        let got = try mcp.read_events(req)
+        let req = mcpx.EventRequest { name: state.name.clone(), arguments: state.arguments.clone(), cursor: state.position.clone(), principal: state.principal.clone() }
+        let got = try mcpx.read_events(req)
         match got {
             .Ok(r) => {
-                if r.truncated { texts.push(mcp.active_notification(r.start, true, state.heartbeat_ms, state.id)) }
-                for o in r.events { texts.push(mcp.event_occurred_notification(o, state.id)) }
+                if r.truncated { texts.push(mcpx.active_notification(r.start, true, state.heartbeat_ms, state.id)) }
+                for o in r.events { texts.push(mcpx.event_occurred_notification(o, state.id)) }
                 if !r.events.is_empty() || r.truncated { state.last_sent = std.sys.Clock.now() }
                 state.position = r.end.clone()
                 state.has_more = r.has_more
             },
             .Err(e) => {
                 let recoverable = e.recoverable()
-                texts.push(mcp.event_error_notification(e.rpc(), !recoverable, state.id))
-                if !recoverable { return mcp.PushStep { texts, last: .Some(mcp.result_response(state.id, mcp.stream_events_result(state.id))) } }
+                texts.push(mcpx.event_error_notification(e.rpc(), !recoverable, state.id))
+                if !recoverable { return mcpx.PushStep { texts, last: .Some(mcpx.result_response(state.id, mcpx.stream_events_result(state.id))) } }
                 state.last_sent = std.sys.Clock.now()
                 state.has_more = false
             },
         }
         let after = std.sys.Clock.now()
         state.next_check = if state.has_more { after } else { after + state.check_ms * 1_000_000 }
-        return mcp.PushStep { texts, last: .None }
+        return mcpx.PushStep { texts, last: .None }
     }
     if now - state.last_sent >= state.heartbeat_ms * 1_000_000 {
-        texts.push(mcp.heartbeat_notification(state.position, state.id))
+        texts.push(mcpx.heartbeat_notification(state.position, state.id))
         state.last_sent = now
     }
-    mcp.PushStep { texts, last: .None }
+    mcpx.PushStep { texts, last: .None }
 }
 
 /// Follows push subscription `start`, sending each notification (tagged with `id`) with
@@ -533,19 +532,19 @@ pub fn mcp.push_step(mut state: mcp.PushState, now: u64) -> mcp.PushStep needs {
 /// moment (about 100 ms) and answers whether the client went away. Ends when the client goes
 /// away, a send fails or the check function ends the subscription. Answers the final response
 /// when the server ended it, or `""` when the client did.
-pub fn mcp.push_events(start: mcp.PushStart, id: str, principal: str, send: str -> bool, idle: () -> bool) -> str needs { mcp.Events, std.sys.Clock, std.sys.Random } {
-    let (state, first) = mcp.push_begin(start, id, principal)
+pub fn mcpx.push_events(start: mcpx.PushStart, id: str, principal: str, send: str -> bool, idle: () -> bool) -> str needs { mcpx.Events, std.sys.Clock, std.sys.Random } {
+    let (state, first) = mcpx.push_begin(start, id, principal)
     for t in first {
         if !send(t) { return "" }
     }
     loop {
         if std.tasks.scope_cancelled() { return "" }
-        let step = mcp.push_step(mut state, std.sys.Clock.now())
+        let step = mcpx.push_step(mut state, std.sys.Clock.now())
         for t in step.texts {
             if !send(t) { return "" }
         }
         if step.last is .Some(last) { return last }
         // More events are ready at once: no wait.
-        if mcp.push_due(state) > std.sys.Clock.now() && idle() { return "" }
+        if mcpx.push_due(state) > std.sys.Clock.now() && idle() { return "" }
     }
 }

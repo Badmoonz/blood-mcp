@@ -1,15 +1,15 @@
 /// Authorization on the server (MCP authorization, OAuth 2.1 resource server): every request
-/// carries `Authorization: Bearer <token>`, an `mcp.TokenVerifier` checks the token, and the
+/// carries `Authorization: Bearer <token>`, an `mcpx.TokenVerifier` checks the token, and the
 /// server publishes its Protected Resource Metadata (RFC 9728) so clients find the
 /// authorization server.
 ///
-/// Serve with `mcp.serve_http_auth(server, config, auth, listener)` and provide a
-/// `mcp.TokenVerifier`. A handler reads who called with `mcp.principal(ctx)`.
-namespace mcp
+/// Serve with `mcpx.serve_http_auth(server, config, auth, listener)` and provide a
+/// `mcpx.TokenVerifier`. A handler reads who called with `mcpx.principal(ctx)`.
+namespace mcpx
 
 /// Who a verified token speaks for.
 @derive(std.Json, std.Show)
-pub struct mcp.Principal {
+pub struct mcpx.Principal {
     @std.Json(omit_empty: true) pub subject: str = ""
     @std.Json(rename: "clientId", omit_empty: true) pub client_id: str = ""
     pub scopes: Vec<str> = []
@@ -22,7 +22,7 @@ pub struct mcp.Principal {
 
 /// Why a request isn't authorized.
 @derive(std.Show)
-pub enum mcp.AuthError {
+pub enum mcpx.AuthError {
     /// No bearer token.
     Missing
     /// The token is malformed, unknown, revoked or otherwise refused.
@@ -37,35 +37,35 @@ pub enum mcp.AuthError {
 }
 
 /// Checks bearer tokens.
-pub shareable service mcp.TokenVerifier {
+pub shareable service mcpx.TokenVerifier {
     /// The principal `token` speaks for. Audience and scopes are checked afterwards, against
-    /// `mcp.AuthConfig`.
-    fn verify(token: str) -> mcp.Principal fails { mcp.AuthError };
+    /// `mcpx.AuthConfig`.
+    fn verify(token: str) -> mcpx.Principal fails { mcpx.AuthError };
 }
 
 /// Refuses every token: for servers without authorization.
-pub layer mcp.TokenVerifier.None: mcp.TokenVerifier {
-    fn verify(_token: str) -> mcp.Principal fails { mcp.AuthError } {
-        fail mcp.AuthError.Invalid { detail: "this server checks no tokens" }
+pub layer mcpx.TokenVerifier.None: mcpx.TokenVerifier {
+    fn verify(_token: str) -> mcpx.Principal fails { mcpx.AuthError } {
+        fail mcpx.AuthError.Invalid { detail: "this server checks no tokens" }
     }
 }
 
 /// Accepts exactly the tokens in `tokens`, each with its principal. For development, tests
 /// and pre-shared tokens.
-pub layer mcp.TokenVerifier.Static(tokens: Vec<(str, mcp.Principal)>): mcp.TokenVerifier needs { std.sys.Clock } {
-    fn verify(token: str) -> mcp.Principal fails { mcp.AuthError } {
+pub layer mcpx.TokenVerifier.Static(tokens: Vec<(str, mcpx.Principal)>): mcpx.TokenVerifier needs { std.sys.Clock } {
+    fn verify(token: str) -> mcpx.Principal fails { mcpx.AuthError } {
         for (t, p) in tokens {
             if std.crypto.ct_eq(std.bytes.of_str(t).view_of(), std.bytes.of_str(token).view_of()) {
                 if p.expires_at > 0 && p.expires_at <= std.sys.Clock.wall().ns / 1_000_000_000 { fail .Expired }
                 return p.clone()
             }
         }
-        fail mcp.AuthError.Invalid { detail: "unknown token" }
+        fail mcpx.AuthError.Invalid { detail: "unknown token" }
     }
 }
 
 /// How the server checks requests.
-pub struct mcp.AuthConfig {
+pub struct mcpx.AuthConfig {
     /// This server's canonical URI (RFC 8707), such as `https://mcp.example.com/mcp`. A
     /// token's audience must name it.
     pub resource: str
@@ -83,7 +83,7 @@ pub struct mcp.AuthConfig {
 
 /// The URL of the Protected Resource Metadata for `resource` (RFC 9728 §3.1): the well-known
 /// path goes between the host and the resource's path.
-pub fn mcp.resource_metadata_url(resource: str) -> str {
+pub fn mcpx.resource_metadata_url(resource: str) -> str {
     let scheme_end = (try resource.find("://")).ok() ?? return "${resource}/.well-known/oauth-protected-resource"
     let path_start = (try resource.find_from("/", scheme_end + 3)).ok() ?? return "${resource}/.well-known/oauth-protected-resource"
     let origin = resource[0..path_start]
@@ -93,14 +93,14 @@ pub fn mcp.resource_metadata_url(resource: str) -> str {
 }
 
 /// The path of `url` (from its first `/` after the authority), or `"/"`.
-priv fn mcp.path_of(url: str) -> str {
+priv fn mcpx.path_of(url: str) -> str {
     let scheme_end = (try url.find("://")).ok() ?? return "/"
     let start = (try url.find_from("/", scheme_end + 3)).ok() ?? return "/"
     url[start..url.len()].clone()
 }
 
 /// The Protected Resource Metadata document (RFC 9728 §2).
-pub fn mcp.resource_metadata(auth: mcp.AuthConfig) -> str {
+pub fn mcpx.resource_metadata(auth: mcpx.AuthConfig) -> str {
     let out = "{\"resource\":${std.json.encode(auth.resource)},\"authorization_servers\":${std.json.encode(auth.authorization_servers)}"
     if !auth.scopes_supported.is_empty() { out.push(",\"scopes_supported\":${std.json.encode(auth.scopes_supported)}") }
     out.push(",\"bearer_methods_supported\":[\"header\"]")
@@ -111,9 +111,9 @@ pub fn mcp.resource_metadata(auth: mcp.AuthConfig) -> str {
 
 /// Whether two resource URIs name the same resource: scheme and host compare without case,
 /// and a bare host's trailing `/` doesn't count.
-pub fn mcp.same_resource(a: str, b: str) -> bool { mcp.canonical_resource(a) == mcp.canonical_resource(b) }
+pub fn mcpx.same_resource(a: str, b: str) -> bool { mcpx.canonical_resource(a) == mcpx.canonical_resource(b) }
 
-priv fn mcp.canonical_resource(s: str) -> str {
+priv fn mcpx.canonical_resource(s: str) -> str {
     let scheme_end = (try s.find("://")).ok() ?? return s.lower()
     let rest_start = scheme_end + 3
     let path_start = (try s.find_from("/", rest_start)).ok() ?? s.len()
@@ -123,26 +123,26 @@ priv fn mcp.canonical_resource(s: str) -> str {
 }
 
 /// Checks a request's `Authorization` header against `auth`: the token's principal, or why not.
-pub fn mcp.authorize(auth: mcp.AuthConfig, header: str) -> mcp.Principal needs { mcp.TokenVerifier } fails { mcp.AuthError } {
+pub fn mcpx.authorize(auth: mcpx.AuthConfig, header: str) -> mcpx.Principal needs { mcpx.TokenVerifier } fails { mcpx.AuthError } {
     let value = header.trim()
-    if value.is_empty() { fail mcp.AuthError.Missing }
-    if value.len() <= 7 || value[0..7].lower() != "bearer " { fail mcp.AuthError.Invalid { detail: "the Authorization header must use the Bearer scheme" } }
+    if value.is_empty() { fail mcpx.AuthError.Missing }
+    if value.len() <= 7 || value[0..7].lower() != "bearer " { fail mcpx.AuthError.Invalid { detail: "the Authorization header must use the Bearer scheme" } }
     let token = value[7..value.len()].trim()
-    if token.is_empty() { fail mcp.AuthError.Invalid { detail: "the bearer token is empty" } }
-    let p = mcp.TokenVerifier.verify(token)?
+    if token.is_empty() { fail mcpx.AuthError.Invalid { detail: "the bearer token is empty" } }
+    let p = mcpx.TokenVerifier.verify(token)?
     let for_us = for a in p.audience {
-        if mcp.same_resource(a, auth.resource) { break true }
+        if mcpx.same_resource(a, auth.resource) { break true }
     } else { false }
-    if !for_us { fail mcp.AuthError.WrongAudience }
+    if !for_us { fail mcpx.AuthError.WrongAudience }
     for s in auth.required_scopes {
-        if !p.scopes.contains(s) { fail mcp.AuthError.InsufficientScope }
+        if !p.scopes.contains(s) { fail mcpx.AuthError.InsufficientScope }
     }
     p
 }
 
 /// The HTTP status for `e`: 403 for a missing scope, 503 when the verifier couldn't decide,
 /// else 401.
-pub fn mcp.auth_status(e: mcp.AuthError) -> u16 {
+pub fn mcpx.auth_status(e: mcpx.AuthError) -> u16 {
     match e {
         .InsufficientScope => 403,
         .Unavailable { .. } => 503,
@@ -151,9 +151,9 @@ pub fn mcp.auth_status(e: mcp.AuthError) -> u16 {
 }
 
 /// The `WWW-Authenticate` challenge for `e` (RFC 6750 §3, RFC 9728 §5.1).
-pub fn mcp.auth_challenge(auth: mcp.AuthConfig, e: mcp.AuthError) -> str {
-    let params: Vec<str> = ["realm=${mcp.quoted(auth.realm)}", "resource_metadata=${mcp.quoted(mcp.resource_metadata_url(auth.resource))}"]
-    if !auth.required_scopes.is_empty() { params.push("scope=${mcp.quoted(std.text.join(auth.required_scopes, " "))}") }
+pub fn mcpx.auth_challenge(auth: mcpx.AuthConfig, e: mcpx.AuthError) -> str {
+    let params: Vec<str> = ["realm=${mcpx.quoted(auth.realm)}", "resource_metadata=${mcpx.quoted(mcpx.resource_metadata_url(auth.resource))}"]
+    if !auth.required_scopes.is_empty() { params.push("scope=${mcpx.quoted(std.text.join(auth.required_scopes, " "))}") }
     match e {
         .Missing | .Unavailable { .. } => (),
         .InsufficientScope => {
@@ -162,7 +162,7 @@ pub fn mcp.auth_challenge(auth: mcp.AuthConfig, e: mcp.AuthError) -> str {
         },
         .Invalid { detail } => {
             params.push("error=\"invalid_token\"")
-            params.push("error_description=${mcp.quoted(detail)}")
+            params.push("error_description=${mcpx.quoted(detail)}")
         },
         .Expired => params.push("error=\"invalid_token\", error_description=\"the token expired\""),
         .WrongAudience => params.push("error=\"invalid_token\", error_description=\"the token was issued for another resource\""),
@@ -170,37 +170,37 @@ pub fn mcp.auth_challenge(auth: mcp.AuthConfig, e: mcp.AuthError) -> str {
     "Bearer ${std.text.join(params, ", ")}"
 }
 
-priv fn mcp.quoted(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+priv fn mcpx.quoted(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
 
 /// The principal of the request `ctx` answers, when the server checks tokens.
-pub fn mcp.principal(ctx: mcp.Ctx) -> Option<mcp.Principal> needs { mcp.Sessions } {
-    let text = mcp.Sessions.principal(ctx.session, ctx.stream)
+pub fn mcpx.principal(ctx: mcpx.Ctx) -> Option<mcpx.Principal> needs { mcpx.Sessions } {
+    let text = mcpx.Sessions.principal(ctx.session, ctx.stream)
     if text.is_empty() { return .None }
-    (try std.json.decode<mcp.Principal>(text)).ok()
+    (try std.json.decode<mcpx.Principal>(text)).ok()
 }
 
 /// JSON-RPC error codes for refused authorization (in the HTTP error's body; the status and
 /// `WWW-Authenticate` are what clients act on).
-pub const mcp.UNAUTHORIZED: i64 = -32001
-pub const mcp.FORBIDDEN: i64 = -32003
+pub const mcpx.UNAUTHORIZED: i32 = -32001
+pub const mcpx.FORBIDDEN: i32 = -32003
 
 /// Whether `path` is where the Protected Resource Metadata is served: its RFC 9728 path, or
 /// the root well-known path.
-priv fn mcp.is_metadata_path(auth: mcp.AuthConfig, path: str) -> bool {
-    path == mcp.path_of(mcp.resource_metadata_url(auth.resource)) || path == "/.well-known/oauth-protected-resource"
+priv fn mcpx.is_metadata_path(auth: mcpx.AuthConfig, path: str) -> bool {
+    path == mcpx.path_of(mcpx.resource_metadata_url(auth.resource)) || path == "/.well-known/oauth-protected-resource"
 }
 
 /// Whether two principals (JSON) are the same caller: same subject and client. An empty
 /// `stored` matches anything.
-priv fn mcp.same_principal(stored: str, current: str) -> bool {
+priv fn mcpx.same_principal(stored: str, current: str) -> bool {
     if stored.is_empty() { return true }
-    let a = (try std.json.decode<mcp.Principal>(stored)).ok() ?? return false
-    let b = (try std.json.decode<mcp.Principal>(current)).ok() ?? return false
+    let a = (try std.json.decode<mcpx.Principal>(stored)).ok() ?? return false
+    let b = (try std.json.decode<mcpx.Principal>(current)).ok() ?? return false
     a.subject == b.subject && a.client_id == b.client_id
 }
 
 /// Where and how to introspect tokens (RFC 7662).
-pub struct mcp.IntrospectionConfig {
+pub struct mcpx.IntrospectionConfig {
     /// The authorization server's `introspection_endpoint`. Must be `https://` unless
     /// `allow_http`.
     pub endpoint: str
@@ -217,23 +217,23 @@ pub struct mcp.IntrospectionConfig {
 /// the answer says `"active": true` and its `exp`, when given, hasn't passed. Its `sub`,
 /// `client_id`, `scope`, `aud`, `iss` and `exp` become the principal. Every request costs a
 /// round trip to the authorization server; nothing is cached.
-pub layer mcp.TokenVerifier.Introspection(config: mcp.IntrospectionConfig): mcp.TokenVerifier needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } {
-    fn verify(token: str) -> mcp.Principal fails { mcp.AuthError } {
+pub layer mcpx.TokenVerifier.Introspection(config: mcpx.IntrospectionConfig): mcpx.TokenVerifier needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } {
+    fn verify(token: str) -> mcpx.Principal fails { mcpx.AuthError } {
         // TLS and name lookup are provided here: they can't be shared across workers.
-        let answer = provide { http.tls.Live, http.DnsLookup } { try mcp.introspect(config, token) }
+        let answer = provide { http.tls.Live, http.DnsLookup } { try mcpx.introspect(config, token) }
         let v = answer?
-        mcp.introspected_principal(v, std.sys.Clock.wall().ns / 1_000_000_000)?
+        mcpx.introspected_principal(v, std.sys.Clock.wall().ns / 1_000_000_000)?
     }
 }
 
 /// POSTs `token` to the introspection endpoint: the answer, as JSON.
-pub fn mcp.introspect(config: mcp.IntrospectionConfig, token: str) -> std.json.Value needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { mcp.AuthError } {
+pub fn mcpx.introspect(config: mcpx.IntrospectionConfig, token: str) -> std.json.Value needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { mcpx.AuthError } {
     if !config.endpoint.starts_with("https://") && !(config.allow_http && config.endpoint.starts_with("http://")) {
-        fail mcp.AuthError.Unavailable { detail: "the introspection endpoint must be https://" }
+        fail mcpx.AuthError.Unavailable { detail: "the introspection endpoint must be https://" }
     }
     let t = config.timeout_ms
-    let form = "token=${mcp.form_encode(token)}&token_type_hint=access_token"
-    let basic = std.enc.base64_str(std.bytes.of_str("${mcp.form_encode(config.client_id)}:${mcp.form_encode(config.client_secret)}"), .Standard)
+    let form = "token=${mcpx.form_encode(token)}&token_type_hint=access_token"
+    let basic = std.enc.base64_str(std.bytes.of_str("${mcpx.form_encode(config.client_id)}:${mcpx.form_encode(config.client_secret)}"), .Standard)
     let req = http.ClientRequest.post(config.endpoint).with_text_body(form).with_timeout(http.ClientTimeout { connect_ms: t, headers_ms: t, total_ms: t, idle_ms: t })
     for (n, v) in [("Content-Type", "application/x-www-form-urlencoded"), ("Accept", "application/json"), ("Authorization", "Basic ${basic}")] {
         req = (try req.clone().with_header(n, v)).ok() ?? req
@@ -247,20 +247,20 @@ pub fn mcp.introspect(config: mcp.IntrospectionConfig, token: str) -> std.json.V
     }
     let (status, text) = match got {
         .Ok(r) => r,
-        .Err(e) => fail mcp.AuthError.Unavailable { detail: "introspection failed: ${std.text.show(e)}" },
+        .Err(e) => fail mcpx.AuthError.Unavailable { detail: "introspection failed: ${std.text.show(e)}" },
     }
-    if status != 200 { fail mcp.AuthError.Unavailable { detail: "the introspection endpoint answered ${status}" } }
-    let v = std.json.Value.parse(text) ?? fail mcp.AuthError.Unavailable { detail: "the introspection answer isn't JSON" }
-    if !v.is_object() { fail mcp.AuthError.Unavailable { detail: "the introspection answer isn't a JSON object" } }
+    if status != 200 { fail mcpx.AuthError.Unavailable { detail: "the introspection endpoint answered ${status}" } }
+    let v = std.json.Value.parse(text) ?? fail mcpx.AuthError.Unavailable { detail: "the introspection answer isn't JSON" }
+    if !v.is_object() { fail mcpx.AuthError.Unavailable { detail: "the introspection answer isn't a JSON object" } }
     v
 }
 
 /// The principal an introspection answer describes at Unix time `now`, or why the token is
 /// refused. `active` must be the JSON `true`; anything else is inactive (RFC 7662 §2.2).
-pub fn mcp.introspected_principal(v: std.json.Value, now: i64) -> mcp.Principal fails { mcp.AuthError } {
-    if (v.get_view("active") ?? std.json.Value.Null).as_bool() != .Some(true) { fail mcp.AuthError.Invalid { detail: "the token isn't active" } }
+pub fn mcpx.introspected_principal(v: std.json.Value, now: i64) -> mcpx.Principal fails { mcpx.AuthError } {
+    if (v.get_view("active") ?? std.json.Value.Null).as_bool() != .Some(true) { fail mcpx.AuthError.Invalid { detail: "the token isn't active" } }
     let exp = (v.get_view("exp") ?? std.json.Value.Null).as_i64() ?? 0
-    if exp > 0 && exp <= now { fail mcp.AuthError.Expired }
+    if exp > 0 && exp <= now { fail mcpx.AuthError.Expired }
     let audience: Vec<str> = []
     match v.get_view("aud") {
         .Some(a) => {
@@ -271,7 +271,7 @@ pub fn mcp.introspected_principal(v: std.json.Value, now: i64) -> mcp.Principal 
         },
         .None => (),
     }
-    mcp.Principal {
+    mcpx.Principal {
         subject: (v.get_view("sub") ?? std.json.Value.Null).as_str() ?? "",
         client_id: (v.get_view("client_id") ?? std.json.Value.Null).as_str() ?? "",
         scopes: ((v.get_view("scope") ?? std.json.Value.Null).as_str() ?? "").split(" ").filter { s => !s.is_empty() },
@@ -281,8 +281,8 @@ pub fn mcp.introspected_principal(v: std.json.Value, now: i64) -> mcp.Principal 
     }
 }
 
-/// How JWT access tokens are checked (RFC 9068), for `mcp.TokenVerifier.Jwt`.
-pub struct mcp.JwtConfig {
+/// How JWT access tokens are checked (RFC 9068), for `mcpx.TokenVerifier.Jwt`.
+pub struct mcpx.JwtConfig {
     /// The `iss` every token must carry exactly.
     pub issuer: str
     /// The algorithms accepted. Shared-secret (HS*) algorithms aren't offered by default:
@@ -300,12 +300,12 @@ pub struct mcp.JwtConfig {
 /// and picks up rotated keys. The token's signature, `iss`, `exp`, `nbf` and `iat` are checked
 /// here, and its `aud` against `AuthConfig.resource` afterwards. Its `sub`, `client_id` (or
 /// `azp`), `scope` (or an `scp` array), `aud`, `iss` and `exp` become the principal.
-pub layer mcp.TokenVerifier.Jwt(config: mcp.JwtConfig): mcp.TokenVerifier needs { jose.KeySet, std.sys.Clock } {
-    fn verify(token: str) -> mcp.Principal fails { mcp.AuthError } {
+pub layer mcpx.TokenVerifier.Jwt(config: mcpx.JwtConfig): mcpx.TokenVerifier needs { jose.KeySet, std.sys.Clock } {
+    fn verify(token: str) -> mcpx.Principal fails { mcpx.AuthError } {
         let policy = jose.Policy {
             algs: config.algs.clone(),
             issuer: .Value(config.issuer.clone()),
-            // `aud` is checked against `AuthConfig.resource` by `mcp.authorize`, which
+            // `aud` is checked against `AuthConfig.resource` by `mcpx.authorize`, which
             // compares resource URIs the way RFC 8707 asks.
             audience: .Any,
             typ: config.typ.clone(),
@@ -313,23 +313,23 @@ pub layer mcp.TokenVerifier.Jwt(config: mcp.JwtConfig): mcp.TokenVerifier needs 
         }
         let now = std.sys.Clock.wall().ns / 1_000_000_000
         let verified = jose.verify_remote(token, policy, now) catch {
-            e => fail mcp.jwt_refusal(e),
+            e => fail mcpx.jwt_refusal(e),
         }
-        mcp.jwt_principal(verified.claims)
+        mcpx.jwt_principal(std.json.Value.parse(verified.payload_json) ?? std.json.Value.Null)
     }
 }
 
-/// Why a JWT is refused, as an `mcp.AuthError`.
-priv fn mcp.jwt_refusal(e: jose.Error) -> mcp.AuthError {
+/// Why a JWT is refused, as an `mcpx.AuthError`.
+priv fn mcpx.jwt_refusal(e: jose.Error) -> mcpx.AuthError {
     match e {
-        .Expired => .Expired,
-        .NotYetValid => .Invalid { detail: "the token isn't valid yet" },
+        .Token { error: .Expired { .. } } => .Expired,
+        .Token { error: .NotYetValid { .. } | .IssuedInFuture { .. } } => .Invalid { detail: "the token isn't valid yet" },
         _ => .Invalid { detail: std.text.show(e) },
     }
 }
 
 /// The principal a verified token's claims describe.
-pub fn mcp.jwt_principal(c: std.json.Value) -> mcp.Principal {
+pub fn mcpx.jwt_principal(c: std.json.Value) -> mcpx.Principal {
     let scopes: Vec<str> = ((c.get_view("scope") ?? std.json.Value.Null).as_str() ?? "").split(" ").filter { s => !s.is_empty() }
     if scopes.is_empty() {
         // Some issuers (Okta, Entra ID) send scopes as an `scp` array.
@@ -346,7 +346,7 @@ pub fn mcp.jwt_principal(c: std.json.Value) -> mcp.Principal {
         }
     }
     let client = (c.get_view("client_id") ?? std.json.Value.Null).as_str() ?? ((c.get_view("azp") ?? std.json.Value.Null).as_str() ?? "")
-    mcp.Principal {
+    mcpx.Principal {
         subject: (c.get_view("sub") ?? std.json.Value.Null).as_str() ?? "",
         client_id: client,
         scopes,

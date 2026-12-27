@@ -1,69 +1,69 @@
 /// The README's examples, so they keep compiling and working.
 namespace readme
 
-@derive(mcp.ToolService)
+@derive(mcpx.ToolService)
 pub shareable service readme.Greeter {
     /// Says hello.
-    fn greet(name: str, excited: Option<bool>) -> str fails { mcp.ToolError };
+    fn greet(name: str, excited: Option<bool>) -> str fails { mcpx.ToolError };
 }
 
 pub layer readme.Greeter.Live: readme.Greeter {
-    fn greet(name: str, excited: Option<bool>) -> str fails { mcp.ToolError } {
-        if name.is_empty() { fail mcp.ToolError { message: "name is empty" } }
+    fn greet(name: str, excited: Option<bool>) -> str fails { mcpx.ToolError } {
+        if name.is_empty() { fail mcpx.ToolError { message: "name is empty" } }
         if excited ?? false { "Hello, ${name}!" } else { "Hello, ${name}." }
     }
 }
 
-@derive(std.Json, mcp.JsonSchema)
+@derive(std.Json, std.JsonSchema)
 priv struct GreetArgs {
     /// Who to greet.
     name: str
 }
 
-priv layer GreeterTools: mcp.Tools {
-    fn list() -> Vec<mcp.Tool> {
-        [mcp.Tool {
+priv layer GreeterTools: mcpx.Tools {
+    fn list() -> Vec<mcpx.Tool> {
+        [mcpx.Tool {
             name: "greet",
             description: .Some("Says hello"),
-            input_schema: GreetArgs.json_schema(),
+            input_schema: GreetArgs.json_schema().encode(),
         }]
     }
-    fn call(_ctx: mcp.Ctx, name: str, args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
+    fn call(_ctx: mcpx.Ctx, name: str, args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError } {
         match name {
             "greet" => {
-                let a = mcp.decode_args<GreetArgs>(args)?
-                if a.name.is_empty() { fail mcp.ToolError { message: "name is empty" } }
-                mcp.CallToolResult.text("Hello, ${a.name}!")
+                let a = mcpx.decode_args<GreetArgs>(args)?
+                if a.name.is_empty() { fail mcpx.ToolError { message: "name is empty" } }
+                mcpx.CallToolResult.text("Hello, ${a.name}!")
             },
-            _ => fail mcp.RpcError.not_found("tool ${name}"),
+            _ => fail mcpx.not_found("tool ${name}"),
         }
     }
 }
 
-priv fn greeter() -> mcp.Server {
-    mcp.Server { info: mcp.Implementation { name: "greeter", version: "1.0.0" } }
+priv fn greeter() -> mcpx.Server {
+    mcpx.Server { info: mcp.Implementation { name: "greeter", version: "1.0.0" } }
 }
 
-priv layer SlowTools: mcp.Tools needs { mcp.Sessions, std.sys.Clock } {
-    fn list() -> Vec<mcp.Tool> { [mcp.Tool { name: "count", description: .Some("Counts to three") }] }
-    fn call(ctx: mcp.Ctx, _name: str, _args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
-        mcp.log(ctx, .Info, "counting")
+priv layer SlowTools: mcpx.Tools needs { mcpx.Sessions, std.sys.Clock } {
+    fn list() -> Vec<mcpx.Tool> { [mcpx.Tool { name: "count", description: .Some("Counts to three") }] }
+    fn call(ctx: mcpx.Ctx, _name: str, _args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError } {
+        mcpx.log(ctx, .Info, "counting")
         for i in 1..=3u64 {
-            mcp.progress(ctx, i, 3, "step ${i}")
+            mcpx.progress(ctx, i, 3, "step ${i}")
             std.sys.Clock.sleep(std.time.millis(10))
         }
-        mcp.CallToolResult.text("done")
+        mcpx.CallToolResult.text("done")
     }
 }
 
-priv layer Docs: mcp.Resources {
-    fn list() -> Vec<mcp.Resource> {
-        [mcp.Resource { uri: "docs://readme", name: "README", mime_type: .Some("text/markdown") }]
+priv layer Docs: mcpx.Resources {
+    fn list() -> Vec<mcpx.Resource> {
+        [mcpx.Resource { uri: "docs://readme", name: "README", mime_type: .Some("text/markdown") }]
     }
-    fn templates() -> Vec<mcp.ResourceTemplate> { [] }
-    fn read(_ctx: mcp.Ctx, uri: str) -> Vec<mcp.ResourceContents> fails { mcp.RpcError } {
-        if uri != "docs://readme" { fail mcp.RpcError { code: mcp.RESOURCE_NOT_FOUND, message: "no ${uri}" } }
-        [mcp.ResourceContents { uri: uri.clone(), mime_type: .Some("text/markdown"), text: .Some("# Hello") }]
+    fn templates() -> Vec<mcp.Resource.Template> { [] }
+    fn read(_ctx: mcpx.Ctx, uri: str) -> Vec<mcpx.ResourceContents> fails { jsonrpc.RpcError } {
+        if uri != "docs://readme" { fail jsonrpc.RpcError { code: mcp.ERROR_RESOURCE_NOT_FOUND, message: "no ${uri}" } }
+        [mcpx.ResourceContents { uri: uri.clone(), mime_type: .Some("text/markdown"), text: .Some("# Hello") }]
     }
 }
 
@@ -72,44 +72,44 @@ priv fn feed(line: str) needs { std.sys.Stdio.CaptureControl } {
 }
 
 test "readme: a derived service's operations are tools" {
-    provide { std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, readme.Greeter.Live, readme.Greeter.Tools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+    provide { std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, readme.Greeter.Live, readme.Greeter.Tools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
         feed("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}")
         feed("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}")
         feed("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"greet\",\"arguments\":{\"name\":\"Blood\",\"excited\":true}}}")
-        mcp.serve_stdio(mcp.Server { info: mcp.Implementation { name: "greeter", version: "1.0.0" } }, 4)
+        mcpx.serve_stdio(mcpx.Server { info: mcp.Implementation { name: "greeter", version: "1.0.0" } }, 4)
         let out = std.sys.Stdio.CaptureControl.stdout_text() ?? ""
-        assert out.contains("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"greet\",\"description\":\"Says hello.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"excited\":{\"type\":[\"boolean\",\"null\"]}},\"required\":[\"name\"]}}]}}")
-        assert out.contains("{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Hello, Blood!\"}]}}")
+        assert out.contains("{\"jsonrpc\":\"2.0\",\"result\":{\"tools\":[{\"name\":\"greet\",\"description\":\"Says hello.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"excited\":{\"type\":[\"boolean\",\"null\"]}},\"required\":[\"name\"]}}]},\"id\":2}")
+        assert out.contains("{\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Hello, Blood!\"}]},\"id\":3}")
     }
 }
 
 test "readme: the greeter answers over stdio" {
-    provide { std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, GreeterTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+    provide { std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, GreeterTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
         feed("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}")
         feed("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"greet\",\"arguments\":{\"name\":\"Blood\"}}}")
-        mcp.serve_stdio(greeter(), 4)
+        mcpx.serve_stdio(greeter(), 4)
         let out = std.sys.Stdio.CaptureControl.stdout_text() ?? ""
-        assert out.contains("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Hello, Blood!\"}]}}")
+        assert out.contains("{\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Hello, Blood!\"}]},\"id\":2}")
     }
 }
 
 test "readme: bad arguments are a protocol error and a tool failure is a result" {
-    provide { std.sys.Host, mcp.Sessions.Memory, GreeterTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
-        let bad = mcp.handle(greeter(), "", 0, mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"greet\",\"arguments\":{}}}")?)
+    provide { std.sys.Host, mcpx.Sessions.Memory, GreeterTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
+        let bad = mcpx.handle(greeter(), "", 0, mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"greet\",\"arguments\":{}}}")?)
         assert bad.contains("\"code\":-32602")
-        let empty = mcp.handle(greeter(), "", 0, mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"greet\",\"arguments\":{\"name\":\"\"}}}")?)
-        assert empty == "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"name is empty\"}],\"isError\":true}}"
+        let empty = mcpx.handle(greeter(), "", 0, mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"greet\",\"arguments\":{\"name\":\"\"}}}")?)
+        assert empty == "{\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"name is empty\"}],\"isError\":true},\"id\":2}"
     }
 }
 
 test "readme: logging and progress reach the request's stream" {
-    provide { std.sys.Host, mcp.Sessions.Memory, SlowTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
-        mcp.Sessions.open("s")
-        let stream = mcp.Sessions.open_stream("s", .Detached)
+    provide { std.sys.Host, mcpx.Sessions.Memory, SlowTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
+        mcpx.Sessions.open("s")
+        let stream = mcpx.Sessions.open_stream("s", .Detached)
         let call = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"count\",\"_meta\":{\"progressToken\":7}}}"
-        let reply = mcp.handle(greeter(), "s", stream, mcp.parse(call)?)
+        let reply = mcpx.handle(greeter(), "s", stream, mcpx.parse(call)?)
         assert reply.contains("\"text\":\"done\"")
-        let events = mcp.Sessions.backlog(stream, 0).events
+        let events = mcpx.Sessions.backlog(stream, 0).events
         assert events.len() == 4
         assert events[0].1.contains("\"data\":\"counting\"")
         assert events[3].1.contains("\"progressToken\":7,\"progress\":3,\"total\":3,\"message\":\"step 3\"")
@@ -117,19 +117,19 @@ test "readme: logging and progress reach the request's stream" {
 }
 
 test "readme: resources list and read" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.Tools.None, Docs, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
-        let read = mcp.handle(greeter(), "", 0, mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"resources/read\",\"params\":{\"uri\":\"docs://readme\"}}")?)
-        assert read == "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"contents\":[{\"uri\":\"docs://readme\",\"mimeType\":\"text/markdown\",\"text\":\"# Hello\"}]}}"
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.Tools.None, Docs, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
+        let read = mcpx.handle(greeter(), "", 0, mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"resources/read\",\"params\":{\"uri\":\"docs://readme\"}}")?)
+        assert read == "{\"jsonrpc\":\"2.0\",\"result\":{\"contents\":[{\"uri\":\"docs://readme\",\"mimeType\":\"text/markdown\",\"text\":\"# Hello\"}]},\"id\":1}"
     }
 }
 
 test "readme: the greeter serves Streamable HTTP" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, GreeterTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, GreeterTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let reply = scope {
-            let server = fork { mcp.serve_http(greeter(), mcp.HttpConfig {}, listener) }
+            let server = fork { mcpx.serve_http(greeter(), mcpx.HttpConfig {}, listener) }
             defer std.tasks.Task.cancel(move server)
             let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}"
             let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
@@ -145,36 +145,36 @@ test "readme: the greeter serves Streamable HTTP" {
     }
 }
 
-@derive(std.Json, Copy, mcp.ElicitSchema)
+@derive(std.Json, Copy, mcpx.ElicitSchema)
 priv struct Confirmation {
     /// Whether to go ahead.
     ok: bool
 }
 
-priv layer ConfirmTools: mcp.Tools needs { mcp.Sessions, std.sys.Clock } {
-    fn list() -> Vec<mcp.Tool> { [mcp.Tool { name: "confirm", description: .Some("Asks before acting") }] }
-    fn call(ctx: mcp.Ctx, _name: str, _args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
-        let answer = mcp.elicit(ctx, "Go ahead?", Confirmation.elicit_schema())?
-        match mcp.accepted<Confirmation>(answer)? {
-            .Some(c) => mcp.CallToolResult.text(if c.ok { "going ahead" } else { "stopped" }),
-            .None => mcp.CallToolResult.text("action: ${answer.action}"),
+priv layer ConfirmTools: mcpx.Tools needs { mcpx.Sessions, std.sys.Clock } {
+    fn list() -> Vec<mcpx.Tool> { [mcpx.Tool { name: "confirm", description: .Some("Asks before acting") }] }
+    fn call(ctx: mcpx.Ctx, _name: str, _args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError } {
+        let answer = mcpx.elicit(ctx, "Go ahead?", Confirmation.elicit_schema())?
+        match mcpx.accepted<Confirmation>(answer)? {
+            .Some(c) => mcpx.CallToolResult.text(if c.ok { "going ahead" } else { "stopped" }),
+            .None => mcpx.CallToolResult.text("action: ${answer.action}"),
         }
     }
 }
 
 const MODERN_META: str = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{\"elicitation\":{}}}"
 
-priv fn modern_call(server: mcp.Server, text: str) -> std.json.Value needs { mcp.Features } fails { mcp.RpcError, std.json.Bad, NotFound } {
-    let msg = mcp.parse(text)?
-    let meta = mcp.request_meta(msg)?
-    let stream = mcp.Sessions.open_stream("", .Detached)
-    let reply = mcp.handle_modern(server, stream, msg, meta)
-    mcp.Sessions.drop_stream(stream)
+priv fn modern_call(server: mcpx.Server, text: str) -> std.json.Value needs { mcpx.Features } fails { jsonrpc.RpcError, std.json.Bad, NotFound } {
+    let msg = mcpx.parse(text)?
+    let meta = mcpx.request_meta(msg)?
+    let stream = mcpx.Sessions.open_stream("", .Detached)
+    let reply = mcpx.handle_modern(server, stream, msg, meta)
+    mcpx.Sessions.drop_stream(stream)
     std.json.Value.parse(reply.body)?.get("result")?
 }
 
 test "readme: on 2026-07-28 elicit becomes an InputRequiredResult and the retry gets the answer" {
-    provide { std.sys.Host, mcp.Sessions.Memory, ConfirmTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+    provide { std.sys.Host, mcpx.Sessions.Memory, ConfirmTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
         let first = modern_call(greeter(), "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"confirm\",${MODERN_META}}}")?
         assert first.get("resultType")?.as_str() == .Some("input_required")
         assert first.get("inputRequests")?.get("elicitation")?.get("method")?.as_str() == .Some("elicitation/create")
@@ -184,29 +184,29 @@ test "readme: on 2026-07-28 elicit becomes an InputRequiredResult and the retry 
     }
 }
 
-priv layer ReportTools: mcp.Tools needs { std.sys.Clock } {
-    fn list() -> Vec<mcp.Tool> {
-        [mcp.Tool {
+priv layer ReportTools: mcpx.Tools needs { std.sys.Clock } {
+    fn list() -> Vec<mcpx.Tool> {
+        [mcpx.Tool {
             name: "report",
             description: .Some("Builds a long report"),
-            execution: .Some(mcp.ToolExecution { task_support: "optional" }),
+            execution: .Some(mcpx.ToolExecution { task_support: "optional" }),
         }]
     }
-    fn call(_ctx: mcp.Ctx, _name: str, _args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
+    fn call(_ctx: mcpx.Ctx, _name: str, _args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError } {
         std.sys.Clock.sleep(std.time.millis(10))
-        mcp.CallToolResult.text("report ready")
+        mcpx.CallToolResult.text("report ready")
     }
 }
 
 test "readme: a task-supporting tool runs as a task and tasks/get has its result" {
-    provide { std.sys.Host, mcp.Sessions.Memory, ReportTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
-        let server = mcp.Server { info: mcp.Implementation { name: "reports", version: "1.0.0" }, tasks: true }
+    provide { std.sys.Host, mcpx.Sessions.Memory, ReportTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
+        let server = mcpx.Server { info: mcp.Implementation { name: "reports", version: "1.0.0" }, tasks: true }
         let meta = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/tasks\":{}}}}"
-        let msg = mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"report\",${meta}}}")?
-        let stream = mcp.Sessions.open_stream("", .Detached)
-        let reply = mcp.handle_modern(server, stream, msg, mcp.request_meta(msg)?)
-        let task = mcp.Sessions.stream_task(stream)
-        mcp.Sessions.drop_stream(stream)
+        let msg = mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"report\",${meta}}}")?
+        let stream = mcpx.Sessions.open_stream("", .Detached)
+        let reply = mcpx.handle_modern(server, stream, msg, mcpx.request_meta(msg)?)
+        let task = mcpx.Sessions.stream_task(stream)
+        mcpx.Sessions.drop_stream(stream)
         assert reply.status == 0
         let got = modern_call(server, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tasks/get\",\"params\":{\"taskId\":${std.json.encode(task)},${meta}}}")?
         assert got.get("status")?.as_str() == .Some("completed")
@@ -215,37 +215,37 @@ test "readme: a task-supporting tool runs as a task and tasks/get has its result
 }
 
 test "readme: a server publishes skills" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.Tools.None, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
-        let skill = mcp.skill("skill://git-workflow", [
-            mcp.SkillFile.text("SKILL.md", "---\nname: git-workflow\ndescription: Follow this team's Git conventions\n---\n\nBranch from main.\n"),
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.Tools.None, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
+        let skill = mcpx.skill("skill://git-workflow", [
+            mcpx.SkillFile.text("SKILL.md", "---\nname: git-workflow\ndescription: Follow this team's Git conventions\n---\n\nBranch from main.\n"),
         ])?
-        let server = mcp.Server { info: mcp.Implementation { name: "docs", version: "1.0.0" }, skills: [skill] }
-        let listed = mcp.handle(server, "", 0, mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"skills/list\"}")?)
+        let server = mcpx.Server { info: mcp.Implementation { name: "docs", version: "1.0.0" }, skills: [skill] }
+        let listed = mcpx.handle(server, "", 0, mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"skills/list\"}")?)
         assert listed.contains("\"uri\":\"skill://git-workflow/SKILL.md\",\"frontmatter\":{\"name\":\"git-workflow\",\"description\":\"Follow this team's Git conventions\"}")
-        let read = mcp.handle(server, "", 0, mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"resources/read\",\"params\":{\"uri\":\"skill://git-workflow/SKILL.md\"}}")?)
+        let read = mcpx.handle(server, "", 0, mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"resources/read\",\"params\":{\"uri\":\"skill://git-workflow/SKILL.md\"}}")?)
         assert read.contains("Branch from main.")
     }
 }
 
 /// The README's client: lists the tools and calls `greet`.
-priv fn greet_over(url: str, preferred: str) -> (str, str) needs { mcp.ClientIo } fails { mcp.ClientError } {
-    let c = mcp.Client.connect(mcp.ClientConfig { url: url.clone(), preferred: preferred.clone() })?
+priv fn greet_over(url: str, preferred: mcp.Version) -> (str, str) needs { mcpx.ClientIo } fails { mcpx.ClientError } {
+    let c = mcpx.Client.connect(mcpx.ClientConfig { url: url.clone(), preferred })?
     defer c.close()
     let names = c.list_tools()?.map { t => t.name.clone() }
     let result = c.call_tool("greet", std.json.Value.parse("{\"name\":\"Blood\"}") ?? std.json.Value.Null)?
-    (std.text.join(names, ","), mcp.content_text(result))
+    (std.text.join(names, ","), mcpx.content_text(result))
 }
 
 test "readme: the client talks to the greeter on either revision" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, GreeterTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, GreeterTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let url = "http://localhost:${port}/mcp"
         let r = scope {
-            let server = fork { mcp.serve_http(greeter(), mcp.HttpConfig {}, listener) }
-            let r = provide { mcp.InputHandler.None, http.TlsNone, http.DnsLookup } {
-                try { (greet_over(url, mcp.MODERN_VERSION)?, greet_over(url, "2025-11-25")?) }
+            let server = fork { mcpx.serve_http(greeter(), mcpx.HttpConfig {}, listener) }
+            let r = provide { mcpx.InputHandler.None, http.TlsNone, http.DnsLookup } {
+                try { (greet_over(url, .V2026_07_28)?, greet_over(url, .V2025_11_25)?) }
             }
             std.tasks.Task.cancel(move server)
             r
@@ -257,27 +257,27 @@ test "readme: the client talks to the greeter on either revision" {
 }
 
 test "readme: an MCP Apps tool names its view, and the view carries its metadata" {
-    let tool = mcp.app_tool(mcp.Tool { name: "weather", description: .Some("Shows the forecast") }, .View { resource_uri: "ui://weather/view.html" })?
-    let listed = mcp.app_resource("ui://weather/view.html", "Weather view", mcp.AppResourceMeta { prefers_border: .Some(true) })?
-    let read = mcp.app_contents("ui://weather/view.html", "<!doctype html><title>Weather</title>", mcp.AppResourceMeta { prefers_border: .Some(true) })
-    assert mcp.tool_view(tool) == .Some("ui://weather/view.html")
+    let tool = mcpx.app_tool(mcpx.Tool { name: "weather", description: .Some("Shows the forecast") }, .View { resource_uri: "ui://weather/view.html" })?
+    let listed = mcpx.app_resource("ui://weather/view.html", "Weather view", mcpx.AppResourceMeta { prefers_border: .Some(true) })?
+    let read = mcpx.app_contents("ui://weather/view.html", "<!doctype html><title>Weather</title>", mcpx.AppResourceMeta { prefers_border: .Some(true) })
+    assert mcpx.tool_view(tool) == .Some("ui://weather/view.html")
     assert listed.mime_type == .Some("text/html;profile=mcp-app")
     assert read.meta == "{\"ui\":{\"prefersBorder\":true}}"
     assert std.json.encode(read) == "{\"uri\":\"ui://weather/view.html\",\"mimeType\":\"text/html;profile=mcp-app\",\"text\":\"<!doctype html><title>Weather</title>\",\"_meta\":{\"ui\":{\"prefersBorder\":true}}}"
 }
 
 test "readme: a server that checks tokens challenges a request without one" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.TokenVerifier.Static([]), GreeterTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.TokenVerifier.Static([]), GreeterTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
-        let auth = mcp.AuthConfig {
+        let auth = mcpx.AuthConfig {
             resource: "http://localhost:3000/mcp",
             authorization_servers: ["https://auth.example.com"],
             required_scopes: ["mcp:read"],
         }
         let reply = scope {
-            let server = fork { mcp.serve_http_auth(greeter(), mcp.HttpConfig {}, auth, listener) }
+            let server = fork { mcpx.serve_http_auth(greeter(), mcpx.HttpConfig {}, auth, listener) }
             defer std.tasks.Task.cancel(move server)
             let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}"
             let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
@@ -294,12 +294,12 @@ test "readme: a server that checks tokens challenges a request without one" {
 }
 
 test "readme: the hand-written tool's schema comes from its args struct" {
-    assert GreetArgs.json_schema() == "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Who to greet.\"}},\"required\":[\"name\"]}"
+    assert GreetArgs.json_schema().encode() == "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Who to greet.\"}},\"required\":[\"name\"]}"
 }
 
 test "readme: a JWT verifier takes its keys from a key set" {
     let source = jose.JwksSource { url: "https://auth.example.com/.well-known/jwks.json" }
-    let config = mcp.JwtConfig { issuer: "https://auth.example.com" }
+    let config = mcpx.JwtConfig { issuer: "https://auth.example.com" }
     assert source.max_age_s == 3600
     assert config.leeway_s == 30
     assert !config.algs.contains(.HS256)
@@ -307,70 +307,70 @@ test "readme: a JWT verifier takes its keys from a key set" {
 
 test "readme: skills and views are read from disk" {
     provide { std.sys.Host } {
-        let files = mcp.read_assets(["fixtures/skills", "fixtures/apps"])?
-        let skills = mcp.skills_of(files, "fixtures/skills", "skill://")?
-        let view = mcp.app_contents("ui://weather/view.html", mcp.asset_text(files, "fixtures/apps/weather/view.html") ?? "", mcp.AppResourceMeta {})
+        let files = mcpx.read_assets(["fixtures/skills", "fixtures/apps"])?
+        let skills = mcpx.skills_of(files, "fixtures/skills", "skill://")?
+        let view = mcpx.app_contents("ui://weather/view.html", mcpx.asset_text(files, "fixtures/apps/weather/view.html") ?? "", mcpx.AppResourceMeta {})
         assert skills.len() == 2
         assert view.text == .Some("<!doctype html><title>Weather</title>")
-        assert mcp.load_skills("fixtures/skills", "skill://")?.len() == 2
+        assert mcpx.load_skills("fixtures/skills", "skill://")?.len() == 2
     }
 }
 
 test "readme: embedded files are the files read from disk" {
     provide { std.sys.Host } {
-        let files = mcp.assets.files()
-        let disk = mcp.read_assets(["fixtures/skills", "fixtures/apps"])?
+        let files = mcpx.assets.files()
+        let disk = mcpx.read_assets(["fixtures/skills", "fixtures/apps"])?
         assert files.len() == disk.len()
         for i in 0..files.len() {
             assert files[i].path == disk[i].path
             assert files[i].content == disk[i].content
         }
-        assert mcp.embed.check(["fixtures/skills", "fixtures/apps"], "mcp.assets", "assets.blood")?
+        assert mcpx.embed.check(["fixtures/skills", "fixtures/apps"], "mcpx.assets", "assets.blood")?
     }
 }
 
-@derive(Copy, std.Json, mcp.JsonSchema)
+@derive(Copy, std.Json, std.JsonSchema)
 priv struct Tick {
     second: u64
 }
 
-priv layer Ticks: mcp.Events needs { std.sys.Clock } {
-    fn list() -> Vec<mcp.EventType> {
-        [mcp.EventType { name: "clock.tick", description: "Fires every second", payload_schema: Tick.json_schema(), poll_ms: 1_000, check_ms: 1_000 }]
+priv layer Ticks: mcpx.Events needs { std.sys.Clock } {
+    fn list() -> Vec<mcpx.EventType> {
+        [mcpx.EventType { name: "clock.tick", description: "Fires every second", payload_schema: Tick.json_schema().encode(), poll_ms: 1_000, check_ms: 1_000 }]
     }
-    fn validate(name: str, _arguments: std.json.Value) fails { mcp.EventError } {
-        if name != "clock.tick" { fail mcp.EventError.NotFound }
+    fn validate(name: str, _arguments: std.json.Value) fails { mcpx.EventError } {
+        if name != "clock.tick" { fail mcpx.EventError.NotFound }
     }
-    fn check(req: mcp.EventRequest) -> mcp.EventBatch fails { mcp.EventError } {
+    fn check(req: mcpx.EventRequest) -> mcpx.EventBatch fails { mcpx.EventError } {
         let now = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
-        let .Some(c) = req.cursor else { return mcp.EventBatch { cursor: .Some("${now}") } }
-        let from = std.num.parse_u64(c) ?? fail mcp.EventError.InvalidParams { message: "not a clock.tick cursor" }
-        let events: Vec<mcp.EventEmit> = []
+        let .Some(c) = req.cursor else { return mcpx.EventBatch { cursor: .Some("${now}") } }
+        let from = std.num.parse_u64(c) ?? fail mcpx.EventError.InvalidParams { message: "not a clock.tick cursor" }
+        let events: Vec<mcpx.EventEmit> = []
         for s in from + 1..now + 1 {
-            events.push(mcp.EventEmit { data: std.json.encode(Tick { second: s }), event_id: "${s}" })
+            events.push(mcpx.EventEmit { data: std.json.encode(Tick { second: s }), event_id: "${s}" })
         }
-        mcp.EventBatch { events, cursor: .Some("${now}") }
+        mcpx.EventBatch { events, cursor: .Some("${now}") }
     }
 }
 
 test "readme: an event type read with a check function, followed by the client" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, GreeterTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, Ticks, mcp.Webhooks.Memory(mcp.WebhookConfig { max_ttl_ms: 900_000, default_ttl_ms: 900_000 }), std.Log.Null } {
-        let config = mcp.WebhookConfig { max_ttl_ms: 900_000, default_ttl_ms: 900_000 }
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, GreeterTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, Ticks, mcpx.Webhooks.Memory(mcpx.WebhookConfig { max_ttl_ms: 900_000, default_ttl_ms: 900_000 }), std.Log.Null } {
+        let config = mcpx.WebhookConfig { max_ttl_ms: 900_000, default_ttl_ms: 900_000 }
         assert config.min_ttl_ms == 60_000
-        let listener = mcp.listen_local(0)?
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let url = "http://localhost:${port}/mcp"
         let r = scope {
-            let server = fork { mcp.serve_http(greeter(), mcp.HttpConfig { workers: 4 }, listener) }
+            let server = fork { mcpx.serve_http(greeter(), mcpx.HttpConfig { workers: 4 }, listener) }
             defer std.tasks.Task.cancel(move server)
-            provide { mcp.InputHandler.None, http.TlsNone, http.DnsLookup } {
+            provide { mcpx.InputHandler.None, http.TlsNone, http.DnsLookup } {
                 try {
-                    let c = mcp.Client.connect(mcp.ClientConfig { url: url.clone() })?
+                    let c = mcpx.Client.connect(mcpx.ClientConfig { url: url.clone() })?
                     defer c.close()
                     let listed = c.list_events()?
                     let ticks: Vec<str> = []
-                    c.follow_events("clock.tick", std.json.Value.Null, mcp.FollowOptions {}, { sig =>
+                    c.follow_events("clock.tick", std.json.Value.Null, mcpx.FollowOptions {}, { sig =>
                         if sig is .Event { occurrence } { ticks.push(occurrence.event_id.clone()) }
                         ticks.len() < 2
                     })?
@@ -403,9 +403,9 @@ priv layer SiteLive: readme.Site {
 }
 
 /// The site's routes, on each reactor thread.
-priv layer SiteRoutes: mcp.Routes needs { mcp.Features, mcp.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    fn serve(r: mcp.Reactor) {
-        provide { SiteLive, readme.Site.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcp.serve_reactor(r) }
+priv layer SiteRoutes: mcpx.Routes needs { mcpx.Features, mcpx.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    fn serve(r: mcpx.Reactor) {
+        provide { SiteLive, readme.Site.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcpx.serve_reactor(r) }
     }
 }
 
@@ -420,14 +420,14 @@ priv fn readme_exchange(port: u16, req: str) -> str needs { std.sys.Net } fails 
 }
 
 test "readme: MCP mounted at a site's root shares GET / with its page" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.TokenVerifier.None, GreeterTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.TokenVerifier.None, GreeterTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let server = greeter()
         let (health, page, stream, call) = scope {
             let serving = fork {
-                provide { SiteRoutes } { mcp.serve_http_with(server, mcp.HttpConfig { path: "/", reactors: 2 }, .None, listener) }
+                provide { SiteRoutes } { mcpx.serve_http_with(server, mcpx.HttpConfig { path: "/", reactors: 2 }, .None, listener) }
             }
             defer std.tasks.Task.cancel(move serving)
             let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}"
@@ -446,18 +446,53 @@ test "readme: MCP mounted at a site's root shares GET / with its page" {
     }
 }
 
-priv layer Teams: mcp.Servers {
-    fn server(base: mcp.Server, req: mcp.ServerRequest) -> mcp.Server fails { mcp.Refusal } {
-        if req.path != "/teams/red" { fail mcp.Refusal { status: 404, message: "no such team" } }
-        mcp.Server { instructions: "Red team's server", ..base.clone() }
+priv layer Teams: mcpx.Servers {
+    fn server(base: mcpx.Server, req: mcpx.ServerRequest) -> mcpx.Server fails { mcpx.Refusal } {
+        if req.path != "/teams/red" { fail mcpx.Refusal { status: 404, message: "no such team" } }
+        mcpx.Server { instructions: "Red team's server", ..base.clone() }
     }
 }
 
 test "readme: a server for each path" {
     provide { Teams } {
-        let base = mcp.Server { info: mcp.Implementation { name: "teams", version: "1" } }
-        let red = mcp.Servers.server(base, mcp.ServerRequest { path: "/teams/red", query: "", headers: [] })?
+        let base = mcpx.Server { info: mcp.Implementation { name: "teams", version: "1" } }
+        let red = mcpx.Servers.server(base, mcpx.ServerRequest { path: "/teams/red", query: "", headers: [] })?
         assert red.instructions == "Red team's server"
-        assert (try mcp.Servers.server(base, mcp.ServerRequest { path: "/teams/x", query: "", headers: [] })).is_err()
+        assert (try mcpx.Servers.server(base, mcpx.ServerRequest { path: "/teams/x", query: "", headers: [] })).is_err()
+    }
+}
+
+/// A site that wants MCP's `POST` for itself.
+@derive(http.Api)
+pub service readme.Clash {
+    @http.post(path: "/mcp")
+    fn submit() -> str
+}
+
+priv layer ClashLive: readme.Clash {
+    fn submit() -> str { "mine" }
+}
+
+priv layer ReadmeClashRoutes: mcpx.Routes needs { mcpx.Features, mcpx.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    fn serve(r: mcpx.Reactor) {
+        provide { ClashLive, readme.Clash.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcpx.serve_reactor(r) }
+    }
+}
+
+test "readme: try_serve_http_with says why serving ended" {
+    provide { std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.TokenVerifier.None, GreeterTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None, ReadmeClashRoutes } {
+        let listener = mcpx.listen_local(0)?
+        defer std.sys.Net.close_quiet(move listener)
+        let server = greeter()
+        let config = mcpx.HttpConfig {}
+        try {
+            mcpx.try_serve_http_with(server, config, .None, listener)?
+        } catch {
+            e => std.sys.Stdio.eprintln("can't serve: ${std.text.show(e)}"),
+        }
+        let said = std.sys.Stdio.CaptureControl.stderr_text() ?? ""
+        assert said.starts_with("can't serve: ")
+        assert said.contains("Duplicate")
+        assert said.contains("/mcp")
     }
 }

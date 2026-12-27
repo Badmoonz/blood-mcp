@@ -4,12 +4,12 @@
 /// and `MCP_CONFORMANCE_CONTEXT` (JSON).
 ///
 /// Build it with `blood build conformance.client.main -o mcp-conformance-client`.
-namespace mcp.conformance_client
+namespace mcpx.conformance_client
 
 /// Answers like a user who accepts every form with its defaults (SEP-1034), a model that says
 /// hello, and a client without roots.
-pub layer mcp.conformance_client.Answers: mcp.InputHandler {
-    fn answer(method: str, params: std.json.Value) -> std.json.Value fails { mcp.RpcError } {
+pub layer mcpx.conformance_client.Answers: mcpx.InputHandler {
+    fn answer(method: str, params: std.json.Value) -> std.json.Value fails { jsonrpc.RpcError } {
         let text = match method {
             "elicitation/create" => {
                 let props = (params.get_view("requestedSchema") ?? std.json.Value.Null).get("properties") ?? std.json.Value.Null
@@ -32,23 +32,23 @@ pub layer mcp.conformance_client.Answers: mcp.InputHandler {
 }
 
 
-priv fn mcp.conformance_client.env(name: str) -> str needs { std.sys.Env } {
+priv fn mcpx.conformance_client.env(name: str) -> str needs { std.sys.Env } {
     std.sys.Env.var(name) ?? ""
 }
 
 /// Runs the scenario `MCP_CONFORMANCE_SCENARIO` against the server URL given last.
-pub fn mcp.conformance_client.run() needs { mcp.ClientIo, std.sys.Env, std.sys.Stdio } fails { mcp.ClientError } {
+pub fn mcpx.conformance_client.run() needs { mcpx.ClientIo, std.sys.Env, std.sys.Stdio } fails { mcpx.ClientError } {
     let args = std.os.args()
-    let url = args.get_cloned(args.len() - 1) ?? fail mcp.ClientError.Protocol { detail: "usage: conformance-client <server-url>" }
+    let url = args.get_cloned(args.len() - 1) ?? fail mcpx.ClientError.Protocol { detail: "usage: conformance-client <server-url>" }
     let scenario = env("MCP_CONFORMANCE_SCENARIO")
     let version = env("MCP_CONFORMANCE_PROTOCOL_VERSION")
     let context = std.json.Value.parse(env("MCP_CONFORMANCE_CONTEXT")) ?? std.json.Value.Null
-    let preferred = if version == mcp.MODERN_VERSION { mcp.MODERN_VERSION } else { "2025-11-25" }
-    let c = mcp.Client.connect(mcp.ClientConfig {
+    let preferred = if mcp.Version.parse(version) == .Some(.V2026_07_28) { mcp.Version.V2026_07_28 } else { mcp.Version.V2025_11_25 }
+    let c = mcpx.Client.connect(mcpx.ClientConfig {
         url,
         info: mcp.Implementation { name: "blood-mcp-conformance-client", version: "0.1.0" },
         preferred,
-        capabilities: "{\"elicitation\":{},\"sampling\":{},\"roots\":{},\"extensions\":{\"${mcp.SKILLS_EXTENSION}\":{}}}",
+        capabilities: "{\"elicitation\":{},\"sampling\":{},\"roots\":{},\"extensions\":{\"${mcpx.SKILLS_EXTENSION}\":{}}}",
         oauth: oauth_for(scenario, context),
     })?
     defer c.close()
@@ -120,11 +120,11 @@ const CIMD_URL: str = "https://conformance-test.local/client-metadata.json"
 /// How to authorize in an `auth/*` scenario: pre-registered credentials from the context when
 /// it has them, else a Client ID Metadata Document, else registration; `client_credentials`
 /// for the scenarios named after it.
-priv fn mcp.conformance_client.oauth_for(scenario: str, context: std.json.Value) -> Option<mcp.OAuthConfig> {
+priv fn mcpx.conformance_client.oauth_for(scenario: str, context: std.json.Value) -> Option<mcpx.OAuthConfig> {
     if !scenario.starts_with("auth/") { return .None }
     let id = (context.get_view("client_id") ?? std.json.Value.Null).as_str() ?? ""
     let secret = (context.get_view("client_secret") ?? std.json.Value.Null).as_str() ?? ""
-    .Some(mcp.OAuthConfig {
+    .Some(mcpx.OAuthConfig {
         client_id: id,
         client_secret: secret,
         client_metadata_url: CIMD_URL,

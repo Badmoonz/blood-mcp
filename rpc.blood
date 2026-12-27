@@ -1,0 +1,122 @@
+/// JSON-RPC 2.0 messages as MCP carries them, on Blood's `jsonrpc`: one message at a time
+/// (MCP has had no batches since 2025-06-18), ids that are never null, and object `params`.
+namespace mcpx
+
+/// What kind of JSON-RPC message arrived.
+@derive(Copy, Eq, std.Show)
+pub enum mcpx.Kind {
+    Request
+    Notification
+    /// The client answering a server-to-client request.
+    Response
+}
+
+/// One parsed JSON-RPC message.
+pub struct mcpx.Incoming {
+    pub kind: mcpx.Kind
+    /// The `id` as JSON text (`""` for a notification).
+    pub id: str
+    /// The method (`""` for a response).
+    pub method: str
+    /// `params`, or `Null`.
+    pub params: std.json.Value
+    /// The message as received.
+    pub text: str
+}
+
+/// Parses one JSON-RPC message. Fails `jsonrpc.ERR_PARSE_ERROR` for text that isn't JSON and
+/// `jsonrpc.ERR_INVALID_REQUEST` for JSON that isn't one MCP message.
+pub fn mcpx.parse(text: str) -> mcpx.Incoming fails { jsonrpc.RpcError } {
+    // The transports bound a message's size.
+    let options = jsonrpc.Options.default().with_max_payload_bytes(jsonrpc.MAX_SAFE_PAYLOAD_BYTES)
+    let message = jsonrpc.parse_message_bytes_with(std.bytes.of_str(text).view_of(), options) catch {
+        e => {
+            if e.kind is .ParseError { fail jsonrpc.RpcError { code: jsonrpc.ERR_PARSE_ERROR, message: "parse error: ${e.message}" } }
+            fail jsonrpc.RpcError.invalid_request_msg("not a JSON-RPC 2.0 request, notification or response")
+        },
+    }
+    match message {
+        .Request { request } => mcpx.Incoming { kind: .Request, id: id_text(request.id)?, method: request.method.clone(), params: params_of(request.params)?, text: text.clone() },
+        .Notification { notification } => mcpx.Incoming { kind: .Notification, id: "", method: notification.method.clone(), params: params_of(notification.params)?, text: text.clone() },
+        .Response { response } => mcpx.Incoming { kind: .Response, id: id_text(response.id)?, method: "", params: .Null, text: text.clone() },
+    }
+}
+
+/// `id` as JSON text. MCP refuses a null id.
+priv fn id_text(id: jsonrpc.Id) -> str fails { jsonrpc.RpcError } {
+    if id.is_null() { fail jsonrpc.RpcError.invalid_request_msg("id must be a string or a number") }
+    let out = std.bytes.Bytes.new()
+    jsonrpc.encode_id_into(id, mut out)
+    out.into_str_lossy()
+}
+
+priv fn params_of(params: Option<str>) -> std.json.Value fails { jsonrpc.RpcError } {
+    let .Some(text) = params else { return .Null }
+    let v = std.json.Value.parse(text) ?? std.json.Value.Null
+    if !(v.is_null() || v.is_object()) { fail jsonrpc.RpcError.invalid_request_msg("params must be an object") }
+    v
+}
+
+/// Request `id` for `method` with `params` (JSON object text). Fails for params that aren't.
+pub fn mcpx.request_message(id: u64, method: str, params: str) -> str fails { jsonrpc.RpcError } {
+    let out = std.bytes.Bytes.new()
+    jsonrpc.encode_request_raw_into(.Int { value: id.to_i64() }, method, .Some(params.clone()), mut out) catch {
+        e => fail jsonrpc.RpcError.internal_error("${method}: ${e.message}"),
+    }
+    out.into_str_lossy()
+}
+
+/// A notification of `method` with `params` (JSON object text; left out when they aren't).
+pub fn mcpx.notification(method: str, params: str) -> str {
+    let out = std.bytes.Bytes.new()
+    if (try jsonrpc.encode_notification_raw_into(method, .Some(params.clone()), mut out)).is_err() {
+        jsonrpc.encode_notification_no_params_into(method, mut out)
+    }
+    out.into_str_lossy()
+}
+
+/// A success response to request `id` (JSON text) carrying `result` (JSON text), or an internal
+/// error when a handler's `result` isn't JSON.
+pub fn mcpx.result_response(id: str, result: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let written = try jsonrpc.encode_result_raw_into(id_of(id), result, mut out)
+    if written is .Err(e) { return mcpx.error_response(id, jsonrpc.RpcError.internal_error("the result isn't JSON: ${e.message}")) }
+    out.into_str_lossy()
+}
+
+/// An error response to request `id` (JSON text; `"null"` when unknown).
+pub fn mcpx.error_response(id: str, e: jsonrpc.RpcError) -> str {
+    let out = std.bytes.Bytes.new()
+    jsonrpc.encode_error_into(id_of(id), e, mut out)
+    out.into_str_lossy()
+}
+
+priv fn id_of(id: str) -> jsonrpc.Id { jsonrpc.parse_id(id) ?? jsonrpc.Id.Null }
+
+/// `e` as a JSON-RPC `error` object.
+pub fn mcpx.error_json(e: jsonrpc.RpcError) -> str {
+    let out = std.bytes.Bytes.new()
+    jsonrpc.encode_rpc_error_object_into(e, mut out)
+    out.into_str_lossy()
+}
+
+/// The error in a peer's `error` object.
+pub fn mcpx.error_of(v: std.json.Value) -> jsonrpc.RpcError {
+    let code = (v.get_view("code") ?? std.json.Value.Null).as_i64() ?? jsonrpc.ERR_INTERNAL_ERROR.to_i64()
+    jsonrpc.RpcError {
+        code: if code >= -2_147_483_648 && code <= 2_147_483_647 { code.to_i32() } else { jsonrpc.ERR_INTERNAL_ERROR },
+        message: (v.get_view("message") ?? std.json.Value.Null).as_str() ?? "",
+        data: match v.get_view("data") {
+            .Some(d) => .Some(d.encode()),
+            .None => .None,
+        },
+    }
+}
+
+/// `INVALID_PARAMS` for a name the server doesn't have: `not_found("tool greet")`.
+pub fn mcpx.not_found(what: str) -> jsonrpc.RpcError { jsonrpc.RpcError.invalid_params("unknown ${what}") }
+
+/// 2026-07-28: the HTTP headers don't match the body, or a required one is missing.
+pub const mcpx.HEADER_MISMATCH: i32 = -32020
+/// 2026-07-28: answering needs a client capability the request didn't declare.
+pub const mcpx.MISSING_REQUIRED_CLIENT_CAPABILITY: i32 = -32021

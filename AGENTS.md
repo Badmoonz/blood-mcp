@@ -2,16 +2,18 @@ This is a Blood package (`package.blood` + `.blood` files).
 Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide list` for all topics.
 Run `blood check` and `blood test` after edits (both auto-sync disk).
 
-The repository is a workspace: the `mcp` package at the root, and `conformance/`, the conformance server and client programs. They're a package of their own because only a project's own root may wire `std.tasks.PoolTasks`, and `mcp` is fetched by other projects. Grants live in `workspace.blood`.
+The repository is a workspace: the `mcpx` package at the root, and `conformance/`, the conformance server and client programs. They're a package of their own because only a project's own root may wire `std.tasks.PoolTasks`, and `mcpx` is fetched by other projects. Grants live in `workspace.blood`.
 
 ## Skills
 
-Follow the `zen-of-projects` Skill (its "Blood Projects" section); this file records only project facts and exceptions. For the Blood language, follow the `blood` Skill; for design, domain modeling, effects and testing strategy, follow `zen-of-james`. They come from the `skills` MCP server (in `.mcp.json` and `.kiro/settings/mcp.json`), which serves the `blood` Skill at the version of the `toolchain:` pin. Read the relevant ones before working.
+Follow the `zen-of-projects` Skill (its "Blood Projects" section); this file records only project facts and exceptions. For the Blood language, follow the `blood` Skill; for design, domain modeling, effects and testing strategy, follow `zen-of-james`. They come from the `skills` and `blood-skill` MCP servers (in `.mcp.json` and `.kiro/settings/mcp.json`). Read the relevant ones before working.
 
 ## Dependencies
 
 blood-testcontainers comes from GitHub (`.Git`, branch `main`, pinned by `package.lock`). After
 a change there is pushed, run `blood pkg update testcontainers` here.
+
+`pkg/mcp` and `pkg/jsonrpc` come with Blood. This package only adds to them: use their types, errors, versions, encoders and line framer, and when a Blood release covers something here, delete it. `pkg/mcp`'s `mcp.Session` isn't the server core because it holds one connection and has no server-to-client requests, input rounds, subscriptions, tasks or `_meta` on results: check again on each release.
 
 ## Spec compliance
 
@@ -20,7 +22,7 @@ a change there is pushed, run `blood pkg update testcontainers` here.
 - Deviations for real clients live in opt-in quirk settings keyed on what identifies the client, each documented in the README and tested.
 - Invalid input from a peer is refused one item at a time, not coerced.
 - Every README code example has a matching test in `readme_tests.blood`.
-- The conformance skills and app view live in `fixtures/`; `assets.blood` is generated from them. After changing a fixture, run `blood run mcp.embed.main -- --namespace mcp.assets -o assets.blood fixtures/skills fixtures/apps`.
+- The conformance skills and app view live in `fixtures/`; `assets.blood` is generated from them. After changing a fixture, run `blood run mcpx.embed.main -- --namespace mcpx.assets -o assets.blood fixtures/skills fixtures/apps`.
 
 ## Testing
 

@@ -1,5 +1,5 @@
 Package {
-    name: "mcp"
+    name: "mcpx"
     version: "0.1.0"
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
@@ -9,6 +9,8 @@ Package {
             source: .Git { url: "https://github.com/Badmoonz/blood-jwt", branch: "main" },
             caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler],
         }
+        Dep { name: "jsonrpc", source: .Blood }
+        Dep { name: "mcp", source: .Blood }
         Dep { name: "yaml", source: .Blood }
     ]
     test_deps: [
