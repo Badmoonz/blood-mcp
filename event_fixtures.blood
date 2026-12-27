@@ -2,14 +2,14 @@
 namespace mcp
 
 /// `clock.tick`'s payload.
-@derive(Copy, std.Json, mcp.JsonSchema)
+@derive(Copy, std.Json, std.JsonSchema)
 pub struct mcp.conformance.Tick {
     /// The tick's number: the epoch time in `every_ms` units.
     pub tick: u64
 }
 
 /// `clock.tick`'s arguments.
-@derive(Copy, std.Json, mcp.JsonSchema)
+@derive(Copy, std.Json, std.JsonSchema)
 pub struct mcp.conformance.TickArgs {
     /// How often it ticks, in milliseconds (1000 when unset).
     pub every_ms: Option<u64> = .None
@@ -23,7 +23,7 @@ pub struct mcp.conformance.TickArgs {
 pub layer mcp.conformance.Events: mcp.Events needs { std.sys.Clock } {
     fn list() -> Vec<mcp.EventType> {
         [
-            mcp.EventType { name: "clock.tick", description: "Fires every second", input_schema: mcp.conformance.TickArgs.json_schema(), payload_schema: mcp.conformance.Tick.json_schema(), poll_ms: 1_000, check_ms: 200 },
+            mcp.EventType { name: "clock.tick", description: "Fires every second", input_schema: mcp.conformance.TickArgs.json_schema().encode(), payload_schema: mcp.conformance.Tick.json_schema().encode(), poll_ms: 1_000, check_ms: 200 },
             mcp.EventType { name: "test.flaky", description: "Fails after its first read", check_ms: 200 },
             mcp.EventType { name: "test.revoked", description: "Refuses after its first read", check_ms: 200 },
             mcp.EventType { name: "test.push_only", description: "Push alone", delivery: [mcp.Delivery.Push], check_ms: 200 },

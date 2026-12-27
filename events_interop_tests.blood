@@ -11,13 +11,13 @@ namespace mcp.conformance
 const PYTHON_SDK_COMMIT: str = "a5e06301315a4f56b9467f7dd30eaecd525ff0cc"
 
 /// An incident, and the filter a subscription gives.
-@derive(std.Json, mcp.JsonSchema)
+@derive(std.Json, std.JsonSchema)
 pub struct mcp.conformance.Incident {
     pub id: str
     pub severity: str
 }
 
-@derive(std.Json, mcp.JsonSchema)
+@derive(std.Json, std.JsonSchema)
 pub struct mcp.conformance.IncidentFilter {
     pub severity: Option<str> = .None
 }
@@ -25,7 +25,7 @@ pub struct mcp.conformance.IncidentFilter {
 /// `incident.created`, read from the event buffer and filtered by severity.
 pub layer mcp.conformance.Incidents: mcp.Events needs { mcp.EventBuffer } {
     fn list() -> Vec<mcp.EventType> {
-        [mcp.EventType { name: "incident.created", description: "An incident was opened", input_schema: mcp.conformance.IncidentFilter.json_schema(), payload_schema: mcp.conformance.Incident.json_schema(), poll_ms: 1_000, check_ms: 200 }]
+        [mcp.EventType { name: "incident.created", description: "An incident was opened", input_schema: mcp.conformance.IncidentFilter.json_schema().encode(), payload_schema: mcp.conformance.Incident.json_schema().encode(), poll_ms: 1_000, check_ms: 200 }]
     }
     fn validate(name: str, arguments: std.json.Value) fails { mcp.EventError } {
         if name != "incident.created" { fail mcp.EventError.NotFound }

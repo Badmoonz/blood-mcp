@@ -287,10 +287,10 @@ priv fn mcp.try_serve_listener(server: mcp.Server, config: mcp.HttpConfig, auth:
 priv fn mcp.run_reactor(server: mcp.Server, config: mcp.HttpConfig, auth: Option<mcp.AuthConfig>, listener: i32, jobs: std.sync.Channel<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, failure: std.sync.Shared<std.sync.Mutex<Option<mcp.ServeError>>>, shard: u64, shards: u64) needs { mcp.Routes } {
     let r = mcp.Reactor { server: server.clone(), config: config.clone(), auth: auth.clone(), listener, jobs: jobs.sink(), table: table.share(), shard, shards, failure: failure.share() }
     mcp.Routes.serve(r)
-    let mcp.Reactor { jobs, table, failure, .. } = move r
-    std.sync.Sink.release(move jobs)
-    std.sync.Shared.release_mutex(move table)
-    std.sync.Shared.release_mutex(move failure)
+    let mcp.Reactor { jobs: own_jobs, table: own_table, failure: own_failure, .. } = move r
+    std.sync.Sink.release(move own_jobs)
+    std.sync.Shared.release_mutex(move own_table)
+    std.sync.Shared.release_mutex(move own_failure)
 }
 
 /// Records why a reactor stopped, unless another did first.

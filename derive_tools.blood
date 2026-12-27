@@ -22,45 +22,6 @@ namespace mcp
 )
 pub trait mcp.ToolService {}
 
-/// `@derive(mcp.JsonSchema)` on a struct writes `fn {T}.json_schema() -> str`: the JSON Schema
-/// of the struct's JSON, built the way `@derive(mcp.ToolService)` builds its schemas, with the
-/// struct's doc comment as its `description`. Use it
-/// for a hand-written tool's `input_schema`, with `mcp.decode_args<T>` decoding the same
-/// struct, so the schema and the decoding can't disagree.
-@deriver(mcp.internal.derive_json_schema, outputs: ["fn {T}.json_schema"])
-pub trait mcp.JsonSchema {}
-
-@budget(max_steps: 5000000)
-pub fn mcp.internal.derive_json_schema(s: std.meta.Schema) -> std.meta.DerivePlan {
-    try {
-        mcp.internal.json_schema_plan(s)?
-    } catch {
-        std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason },
-    }
-}
-
-priv fn mcp.internal.json_schema_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
-    let info = std.meta.def_info(s, s.target)
-    let std.meta.DefShape.Struct { fields, .. } = info.shape else {
-        fail std.meta.Refused { field: "", reason: "`@derive(mcp.JsonSchema)` applies to a struct" }
-    }
-    let b = std.meta.builder(s)
-    // The struct's doc comment describes the whole object.
-    let doc = info.doc.trim()
-    let described = if doc.is_empty() { "" } else { ",\"description\":${std.json.encode(doc)}" }
-    let schema = "{${mcp.internal.struct_schema(s, fields, 0)?}${described}}"
-    let str_ty = std.meta.push_ty(mut b, std.meta.TyNode.Str)
-    let f = std.meta.Item.Fn {
-        name: "${info.name}.json_schema",
-        params: [],
-        return_type: str_ty,
-        needs: [],
-        overflow: .Default,
-        body: quote { $schema },
-    }
-    std.meta.items(b, [f])
-}
-
 /// `@derive(mcp.ElicitSchema)` on a struct writes `fn {T}.elicit_schema() -> str`: the
 /// `requestedSchema` of an elicitation whose answer is the struct. Elicitation accepts flat
 /// objects only, so each public field must be a `str`, `bool`, integer, float, an enum

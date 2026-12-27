@@ -390,7 +390,7 @@ pub fn mcp.as_metadata_urls(issuer: str) -> Vec<str> {
 /// Whether metadata `resource` is the MCP server at `url` (RFC 9728 §3.3): same origin, and
 /// its path is the server's or a prefix of it.
 pub fn mcp.resource_matches(resource: str, url: str) -> bool {
-    if mcp.normal_origin(resource) != mcp.normal_origin(url) { return false }
+    if !mcp.same_origin(resource, url) { return false }
     let r = mcp.trim_slash(path_of(resource))
     let s = mcp.trim_slash(path_of(url))
     r.is_empty() || r == "/" || s == r || s.starts_with("${r}/")
@@ -404,15 +404,12 @@ priv fn mcp.origin_of(url: str) -> str {
     url[0..std.num.min(end, q)].clone()
 }
 
-/// The origin with scheme and host in lower case and the scheme's default port spelled out.
-priv fn mcp.normal_origin(url: str) -> str {
-    let o = mcp.origin_of(url).lower()
-    let scheme_end = (try o.find("://")).ok() ?? return o
-    let authority = o[scheme_end + 3..o.len()]
-    if authority.contains(":") && !authority.ends_with("]") { return o }
-    if o.starts_with("https://") { return "${o}:443" }
-    if o.starts_with("http://") { return "${o}:80" }
-    o
+/// Whether `a` and `b` are URLs of one origin (RFC 6454): scheme, host and port, with the
+/// scheme's default port the same as none.
+priv fn mcp.same_origin(a: str, b: str) -> bool {
+    let x = (try std.url.parse(a)).ok() ?? return false
+    let y = (try std.url.parse(b)).ok() ?? return false
+    x.origin() == y.origin() && x.origin() != "null"
 }
 
 priv fn mcp.trim_slash(s: str) -> str { if s.ends_with("/") { s[0..s.len() - 1].clone() } else { s.clone() } }
@@ -451,43 +448,24 @@ priv fn mcp.query_params(url: str) -> Map<str, str> {
     for pair in query.split("&") {
         if pair.is_empty() { continue }
         let eq = (try pair.find("=")).ok() ?? pair.len()
-        let value = if eq < pair.len() { mcp.percent_decode(pair[eq + 1..pair.len()]) } else { "" }
-        out.insert(mcp.percent_decode(pair[0..eq]), value)
+        let value = if eq < pair.len() { mcp.form_decode(pair[eq + 1..pair.len()]) } else { "" }
+        out.insert(mcp.form_decode(pair[0..eq]), value)
     }
     out
 }
 
 /// `s` percent-encoded for a form or query: everything but unreserved characters.
 pub fn mcp.form_encode(s: str) -> str {
-    let out = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '.' || b == '_' || b == '~' {
-            out.push_byte(b)
-        } else {
-            out.push_str("%${std.enc.hex_str_in([b], .Upper)}")
-        }
-    }
-    out.to_str() ?? ""
+    let out = ""
+    std.url.encode_component(mut out, s)
+    out
 }
 
-priv fn mcp.percent_decode(s: str) -> str {
-    let out = std.bytes.Bytes.new()
-    let i: u64 = 0
-    while i < s.len() {
-        let b = s.byte(i)
-        if b == '%' && i + 2 < s.len() {
-            let hex = (try std.enc.hex_decode_vec(s[i + 1..i + 3])).ok() ?? []
-            if hex.len() == 1 {
-                out.push_byte(hex[0])
-                i += 3
-                continue
-            }
-        }
-        out.push_byte(if b == '+' { ' ' } else { b })
-        i += 1
-    }
-    out.to_str() ?? ""
+/// `s` from a query: `+` is a space, and a malformed escape stays as it is.
+priv fn mcp.form_decode(s: str) -> str {
+    let out = ""
+    std.enc.push_percent_decode_form_lossy(mut out, s)
+    out
 }
 
 priv fn mcp.random_url_safe(n: u64) -> str needs { std.sys.Random } {

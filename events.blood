@@ -57,8 +57,8 @@ pub struct mcp.EventType {
     /// Such as `incident.created`.
     pub name: str
     pub description: str = ""
-    /// JSON Schema of the subscription arguments (JSON text). `@derive(mcp.JsonSchema)` on the
-    /// arguments struct writes it: `MyArgs.json_schema()`.
+    /// JSON Schema of the subscription arguments (JSON text). `@derive(std.JsonSchema)` on the
+    /// arguments struct writes it: `MyArgs.json_schema().encode()`.
     pub input_schema: str = "{\"type\":\"object\"}"
     /// JSON Schema of each event's `data` (JSON text).
     pub payload_schema: str = "{\"type\":\"object\"}"

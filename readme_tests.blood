@@ -14,7 +14,7 @@ pub layer readme.Greeter.Live: readme.Greeter {
     }
 }
 
-@derive(std.Json, mcp.JsonSchema)
+@derive(std.Json, std.JsonSchema)
 priv struct GreetArgs {
     /// Who to greet.
     name: str
@@ -25,7 +25,7 @@ priv layer GreeterTools: mcp.Tools {
         [mcp.Tool {
             name: "greet",
             description: .Some("Says hello"),
-            input_schema: GreetArgs.json_schema(),
+            input_schema: GreetArgs.json_schema().encode(),
         }]
     }
     fn call(_ctx: mcp.Ctx, name: str, args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
@@ -294,7 +294,7 @@ test "readme: a server that checks tokens challenges a request without one" {
 }
 
 test "readme: the hand-written tool's schema comes from its args struct" {
-    assert GreetArgs.json_schema() == "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Who to greet.\"}},\"required\":[\"name\"]}"
+    assert GreetArgs.json_schema().encode() == "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Who to greet.\"}},\"required\":[\"name\"]}"
 }
 
 test "readme: a JWT verifier takes its keys from a key set" {
@@ -329,14 +329,14 @@ test "readme: embedded files are the files read from disk" {
     }
 }
 
-@derive(Copy, std.Json, mcp.JsonSchema)
+@derive(Copy, std.Json, std.JsonSchema)
 priv struct Tick {
     second: u64
 }
 
 priv layer Ticks: mcp.Events needs { std.sys.Clock } {
     fn list() -> Vec<mcp.EventType> {
-        [mcp.EventType { name: "clock.tick", description: "Fires every second", payload_schema: Tick.json_schema(), poll_ms: 1_000, check_ms: 1_000 }]
+        [mcp.EventType { name: "clock.tick", description: "Fires every second", payload_schema: Tick.json_schema().encode(), poll_ms: 1_000, check_ms: 1_000 }]
     }
     fn validate(name: str, _arguments: std.json.Value) fails { mcp.EventError } {
         if name != "clock.tick" { fail mcp.EventError.NotFound }

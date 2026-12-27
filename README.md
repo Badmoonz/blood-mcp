@@ -109,7 +109,7 @@ carry fields have no schema and are refused. When you need any of these, write t
 A hand-written `mcp.Tools` layer controls the schemas and the dispatch:
 
 ```blood
-@derive(std.Json, mcp.JsonSchema)
+@derive(std.Json, std.JsonSchema)
 priv struct GreetArgs {
     /// Who to greet.
     name: str
@@ -120,7 +120,7 @@ priv layer GreeterTools: mcp.Tools {
         [mcp.Tool {
             name: "greet",
             description: .Some("Says hello"),
-            input_schema: GreetArgs.json_schema(),
+            input_schema: GreetArgs.json_schema().encode(),
         }]
     }
     fn call(_ctx: mcp.Ctx, name: str, args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
@@ -136,9 +136,8 @@ priv layer GreeterTools: mcp.Tools {
 }
 ```
 
-`@derive(mcp.JsonSchema)` writes `GreetArgs.json_schema()` from the struct, the same way the
-tool deriver builds schemas, with the struct's doc comment as the schema's `description`. The
-schema the client sees and the struct
+The standard library's `@derive(std.JsonSchema)` writes `GreetArgs.json_schema()` from the
+struct, with the doc comments as descriptions, so the schema the client sees and the struct
 `mcp.decode_args<GreetArgs>` decodes can't drift apart. `mcp.decode_args<T>` fails with
 `INVALID_PARAMS` when the arguments don't decode as `T`.
 
@@ -479,14 +478,14 @@ the current position and no events ("start from now"). The cursor is opaque to c
 can be the upstream's own position:
 
 ```blood
-@derive(Copy, std.Json, mcp.JsonSchema)
+@derive(Copy, std.Json, std.JsonSchema)
 priv struct Tick {
     second: u64
 }
 
 priv layer Ticks: mcp.Events needs { std.sys.Clock } {
     fn list() -> Vec<mcp.EventType> {
-        [mcp.EventType { name: "clock.tick", description: "Fires every second", payload_schema: Tick.json_schema(), poll_ms: 1_000, check_ms: 1_000 }]
+        [mcp.EventType { name: "clock.tick", description: "Fires every second", payload_schema: Tick.json_schema().encode(), poll_ms: 1_000, check_ms: 1_000 }]
     }
     fn validate(name: str, _arguments: std.json.Value) fails { mcp.EventError } {
         if name != "clock.tick" { fail mcp.EventError.NotFound }
