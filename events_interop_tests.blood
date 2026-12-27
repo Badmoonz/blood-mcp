@@ -6,51 +6,51 @@
 /// one incident once the client has its subscribe answer, the client's receiver verifies it and
 /// hands it over, then the client unsubscribes. Each probe prints `RESULT` lines. The tests pass
 /// without running when no Docker daemon answers.
-namespace mcp.conformance
+namespace mcpx.conformance
 
 const PYTHON_SDK_COMMIT: str = "a5e06301315a4f56b9467f7dd30eaecd525ff0cc"
 
 /// An incident, and the filter a subscription gives.
 @derive(std.Json, std.JsonSchema)
-pub struct mcp.conformance.Incident {
+pub struct mcpx.conformance.Incident {
     pub id: str
     pub severity: str
 }
 
 @derive(std.Json, std.JsonSchema)
-pub struct mcp.conformance.IncidentFilter {
+pub struct mcpx.conformance.IncidentFilter {
     pub severity: Option<str> = .None
 }
 
 /// `incident.created`, read from the event buffer and filtered by severity.
-pub layer mcp.conformance.Incidents: mcp.Events needs { mcp.EventBuffer } {
-    fn list() -> Vec<mcp.EventType> {
-        [mcp.EventType { name: "incident.created", description: "An incident was opened", input_schema: mcp.conformance.IncidentFilter.json_schema().encode(), payload_schema: mcp.conformance.Incident.json_schema().encode(), poll_ms: 1_000, check_ms: 200 }]
+pub layer mcpx.conformance.Incidents: mcpx.Events needs { mcpx.EventBuffer } {
+    fn list() -> Vec<mcpx.EventType> {
+        [mcpx.EventType { name: "incident.created", description: "An incident was opened", input_schema: mcpx.conformance.IncidentFilter.json_schema().encode(), payload_schema: mcpx.conformance.Incident.json_schema().encode(), poll_ms: 1_000, check_ms: 200 }]
     }
-    fn validate(name: str, arguments: std.json.Value) fails { mcp.EventError } {
-        if name != "incident.created" { fail mcp.EventError.NotFound }
-        let _ = mcp.event_args<mcp.conformance.IncidentFilter>(arguments)?
+    fn validate(name: str, arguments: std.json.Value) fails { mcpx.EventError } {
+        if name != "incident.created" { fail mcpx.EventError.NotFound }
+        let _ = mcpx.event_args<mcpx.conformance.IncidentFilter>(arguments)?
     }
-    fn check(req: mcp.EventRequest) -> mcp.EventBatch fails { mcp.EventError } {
-        if req.name != "incident.created" { fail mcp.EventError.NotFound }
-        let filter = mcp.event_args<mcp.conformance.IncidentFilter>(req.arguments)?
-        let batch = mcp.EventBuffer.read(req)
-        let kept: Vec<mcp.EventEmit> = []
+    fn check(req: mcpx.EventRequest) -> mcpx.EventBatch fails { mcpx.EventError } {
+        if req.name != "incident.created" { fail mcpx.EventError.NotFound }
+        let filter = mcpx.event_args<mcpx.conformance.IncidentFilter>(req.arguments)?
+        let batch = mcpx.EventBuffer.read(req)
+        let kept: Vec<mcpx.EventEmit> = []
         for e in batch.events {
-            let incident = std.json.decode<mcp.conformance.Incident>(e.data) ?? mcp.conformance.Incident { id: "", severity: "" }
+            let incident = std.json.decode<mcpx.conformance.Incident>(e.data) ?? mcpx.conformance.Incident { id: "", severity: "" }
             if filter.severity is .Some(s) && s != incident.severity { continue }
             kept.push(e.clone())
         }
-        mcp.EventBatch { events: kept, cursor: batch.cursor, truncated: batch.truncated, has_more: batch.has_more }
+        mcpx.EventBatch { events: kept, cursor: batch.cursor, truncated: batch.truncated, has_more: batch.has_more }
     }
 }
 
-priv fn interop_hooks() -> mcp.WebhookConfig {
-    mcp.WebhookConfig { anonymous: true, allow_http: true, allow_private: true, retry_delays_ms: [500, 1_000, 2_000] }
+priv fn interop_hooks() -> mcpx.WebhookConfig {
+    mcpx.WebhookConfig { anonymous: true, allow_http: true, allow_private: true, retry_delays_ms: [500, 1_000, 2_000] }
 }
 
-priv fn events_server(compatibility: mcp.EventsCompatibility) -> mcp.Server {
-    mcp.Server { info: mcp.Implementation { name: "events-interop", version: "1.0.0" }, events_compatibility: compatibility }
+priv fn events_server(compatibility: mcpx.EventsCompatibility) -> mcpx.Server {
+    mcpx.Server { info: mcp.Implementation { name: "events-interop", version: "1.0.0" }, events_compatibility: compatibility }
 }
 
 priv fn fixture_text(path: str) -> str needs { std.sys.Fs } {
@@ -95,15 +95,15 @@ priv fn any_starts(lines: Vec<str>, prefix: str) -> bool {
 
 /// Serves `incident.created` with webhook delivery, runs the probe `image` with `args` and the
 /// MCP URL, and emits the incident once it has subscribed. Answers its `RESULT` lines.
-priv fn run_events_probe(server: mcp.Server, image: str, args: Vec<str>) -> Vec<str> needs { mcp.Features, mcp.EventBuffer, testcontainers.Engine, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError, testcontainers.Error } {
-    let listener = mcp.listen_local(0)?
+priv fn run_events_probe(server: mcpx.Server, image: str, args: Vec<str>) -> Vec<str> needs { mcpx.Features, mcpx.EventBuffer, testcontainers.Engine, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError, testcontainers.Error } {
+    let listener = mcpx.listen_local(0)?
     defer std.sys.Net.close_quiet(move listener)
     let port = std.sys.Net.local_port(listener)?
     let cmd = args.clone()
     cmd.push("http://localhost:${port}/mcp")
     let spec = testcontainers.Spec { image: image.clone(), cmd, network: .Host, pull: .Never, wait: .Started }
     let out = scope {
-        let serving = fork { mcp.serve_http(server, mcp.HttpConfig { workers: 4 }, listener) }
+        let serving = fork { mcpx.serve_http(server, mcpx.HttpConfig { workers: 4 }, listener) }
         defer std.tasks.Task.cancel(move serving)
         testcontainers.with_container(spec) { c =>
             // Emit once the client has its subscribe answer, so the subscription starts before
@@ -112,7 +112,7 @@ priv fn run_events_probe(server: mcp.Server, image: str, args: Vec<str>) -> Vec<
             loop {
                 let logs = c.logs()?
                 if logs.stdout.contains("RESULT subscribed ") {
-                    mcp.EventBuffer.emit("incident.created", mcp.EventEmit { data: std.json.encode(mcp.conformance.Incident { id: "INC-1", severity: "P1" }), event_id: "evt_inc_1" })
+                    mcpx.EventBuffer.emit("incident.created", mcpx.EventEmit { data: std.json.encode(mcpx.conformance.Incident { id: "INC-1", severity: "P1" }), event_id: "evt_inc_1" })
                     break
                 }
                 if logs.stdout.contains("RESULT error") || std.sys.Clock.now() > deadline { break }
@@ -129,15 +129,15 @@ priv fn run_events_probe(server: mcp.Server, image: str, args: Vec<str>) -> Vec<
 
 /// The full round trip: subscribed, the challenge passed, the event delivered and received,
 /// then unsubscribed, with nothing left subscribed.
-priv fn round_trip(lines: Vec<str>) -> bool needs { mcp.Webhooks } {
+priv fn round_trip(lines: Vec<str>) -> bool needs { mcpx.Webhooks } {
     any_starts(lines, "subscribed ") && any_starts(lines, "verification 200 ") && any_starts(lines, "delivery 2")
         && lines.contains("event evt_inc_1 incident.created {\"id\":\"INC-1\",\"severity\":\"P1\"}")
-        && lines.contains("unsubscribed") && !any_starts(lines, "error ") && mcp.Webhooks.list().is_empty()
+        && lines.contains("unsubscribed") && !any_starts(lines, "error ") && mcpx.Webhooks.list().is_empty()
 }
 
 @timeout(ms: 1200000)
 test "events interop: the AI SDK, TanStack AI and Mastra clients over webhooks (KnownClients)" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.EventBuffer.Memory(600_000, 1_000), mcp.conformance.Incidents, mcp.Tools.None, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Webhooks.Memory(interop_hooks()), std.Log.Null } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.EventBuffer.Memory(600_000, 1_000), mcpx.conformance.Incidents, mcpx.Tools.None, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Webhooks.Memory(interop_hooks()), std.Log.Null } {
         if !testcontainers.should_run()? { return }
         ensure_events_js_image()?
         for sdk in ["ai-sdk", "tanstack", "mastra"] {
@@ -150,20 +150,20 @@ test "events interop: the AI SDK, TanStack AI and Mastra clients over webhooks (
 
 @timeout(ms: 1200000)
 test "events interop: by default Mastra's events/subscribe without Mcp-Name is refused, as SEP-3415 says" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.EventBuffer.Memory(600_000, 1_000), mcp.conformance.Incidents, mcp.Tools.None, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Webhooks.Memory(interop_hooks()), std.Log.Null } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.EventBuffer.Memory(600_000, 1_000), mcpx.conformance.Incidents, mcpx.Tools.None, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Webhooks.Memory(interop_hooks()), std.Log.Null } {
         if !testcontainers.should_run()? { return }
         ensure_events_js_image()?
         let lines = run_events_probe(events_server(.Spec), "blood-mcp-events-js:1", ["mastra"])?
         let _ = dbg(lines.clone())
         assert !any_starts(lines, "subscribed ")
         assert any_starts(lines, "error ")
-        assert mcp.Webhooks.list().is_empty()
+        assert mcpx.Webhooks.list().is_empty()
     }
 }
 
 @timeout(ms: 1800000)
 test "events interop: the Python MCP SDK's Events client (PR 3822) over webhooks, to the spec" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.EventBuffer.Memory(600_000, 1_000), mcp.conformance.Incidents, mcp.Tools.None, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Webhooks.Memory(interop_hooks()), std.Log.Null } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.EventBuffer.Memory(600_000, 1_000), mcpx.conformance.Incidents, mcpx.Tools.None, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Webhooks.Memory(interop_hooks()), std.Log.Null } {
         if !testcontainers.should_run()? { return }
         ensure_events_python_image()?
         let lines = run_events_probe(events_server(.Spec), "blood-mcp-events-python:${PYTHON_SDK_COMMIT}", [])?

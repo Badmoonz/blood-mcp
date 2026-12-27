@@ -1,4 +1,4 @@
-namespace mcp
+namespace mcpx
 
 const INIT: str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}"
 const ACCEPT_BOTH: str = "Accept: application/json, text/event-stream\r\n"
@@ -67,19 +67,19 @@ priv fn session_of(e: Exchanged) -> str {
 }
 
 /// Runs `body` against a server on a free port, then stops the server.
-priv fn with_server<R>(body: u16 -> R) -> R needs { mcp.Features, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError } {
-    let listener = mcp.listen_local(0)?
+priv fn with_server<R>(body: u16 -> R) -> R needs { mcpx.Features, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = mcpx.listen_local(0)?
     defer std.sys.Net.close_quiet(move listener)
     let port = std.sys.Net.local_port(listener)?
     scope {
-        let server = fork { mcp.serve_http(mcp.conformance.server(), mcp.HttpConfig { workers: 4 }, listener) }
+        let server = fork { mcpx.serve_http(mcpx.conformance.server(), mcpx.HttpConfig { workers: 4 }, listener) }
         defer std.tasks.Task.cancel(move server)
         body(port)
     }
 }
 
 test "http: initialize answers JSON with a session id, and a notification gets 202" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let (init, note) = with_server { port =>
             let init = post(port, ACCEPT_BOTH, INIT)
             let note = post(port, "${ACCEPT_BOTH}Mcp-Session-Id: ${session_of(init)}\r\n", "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")
@@ -95,7 +95,7 @@ test "http: initialize answers JSON with a session id, and a notification gets 2
 }
 
 test "http: a tool call streams SSE with a priming event, then the response" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let call = with_server { port =>
             let s = session_of(post(port, ACCEPT_BOTH, INIT))
             post(port, "${ACCEPT_BOTH}Mcp-Session-Id: ${s}\r\n", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"test_simple_text\"}}")
@@ -104,12 +104,12 @@ test "http: a tool call streams SSE with a priming event, then the response" {
         assert call.head.contains("Content-Type: text/event-stream")
         assert call.body.starts_with("id: ")
         assert call.body.contains("retry: 500\ndata: \n\n")
-        assert call.body.contains("data: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"This is a simple text response for testing.\"}]}}\n\n")
+        assert call.body.contains("data: {\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"This is a simple text response for testing.\"}]},\"id\":2}\n\n")
     }
 }
 
 test "http: requests outside a session are refused" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let (missing, unknown) = with_server { port =>
             let ping = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}"
             (post(port, ACCEPT_BOTH, ping), post(port, "${ACCEPT_BOTH}Mcp-Session-Id: nope\r\n", ping))
@@ -120,7 +120,7 @@ test "http: requests outside a session are refused" {
 }
 
 test "http: Origin and Host from elsewhere are forbidden (DNS rebinding)" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let (origin, host, local_origin) = with_server { port =>
             let origin = post(port, "${ACCEPT_BOTH}Origin: http://evil.example.com\r\n", INIT)
             let host = exchange(port, "POST /mcp HTTP/1.1\r\nHost: evil.example.com\r\nContent-Type: application/json\r\n${ACCEPT_BOTH}Content-Length: ${INIT.len()}\r\nConnection: close\r\n\r\n${INIT}")
@@ -134,14 +134,14 @@ test "http: Origin and Host from elsewhere are forbidden (DNS rebinding)" {
 }
 
 test "http: an unsupported MCP-Protocol-Version is a 400" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let r = with_server { port => post(port, "${ACCEPT_BOTH}MCP-Protocol-Version: 1999-01-01\r\n", INIT) }?
         assert r.status == 400
     }
 }
 
 test "http: a POST must accept both JSON and SSE, and send JSON" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let (accept, media, bad_json) = with_server { port =>
             let accept = post(port, "Accept: application/json\r\n", INIT)
             let media = exchange(port, "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: text/plain\r\n${ACCEPT_BOTH}Content-Length: 2\r\nConnection: close\r\n\r\n{}")
@@ -156,7 +156,7 @@ test "http: a POST must accept both JSON and SSE, and send JSON" {
 }
 
 test "http: DELETE ends a session, and other paths and methods are refused" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let (deleted, after, other_path, put) = with_server { port =>
             let s = session_of(post(port, ACCEPT_BOTH, INIT))
             let deleted = exchange(port, "DELETE /mcp HTTP/1.1\r\nHost: localhost\r\nMcp-Session-Id: ${s}\r\nConnection: close\r\n\r\n")
@@ -173,7 +173,7 @@ test "http: DELETE ends a session, and other paths and methods are refused" {
 }
 
 test "http: keep-alive serves several requests on one connection" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let text = with_server { port =>
             let one = "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n${ACCEPT_BOTH}Content-Length: ${INIT.len()}\r\n\r\n${INIT}"
             let two = "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n${ACCEPT_BOTH}Content-Length: ${INIT.len()}\r\nConnection: close\r\n\r\n${INIT}"
@@ -192,13 +192,13 @@ priv fn modern_post(method: str, name: str, params: str) -> str {
 }
 
 test "http: on 2026-07-28 closing the connection cancels the request" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let (waited_ms, next) = scope {
             // One worker: the second request is served only once the first handler has stopped.
-            let server = fork { mcp.serve_http(mcp.conformance.server(), mcp.HttpConfig { workers: 1 }, listener) }
+            let server = fork { mcpx.serve_http(mcpx.conformance.server(), mcpx.HttpConfig { workers: 1 }, listener) }
             defer std.tasks.Task.cancel(move server)
             let slow = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
             let sent = try std.sys.Net.send(slow, std.bytes.of_str(modern_post("tools/call", "slow_compute", "\"name\":\"slow_compute\",\"arguments\":{\"seconds\":10},")).view_of())
@@ -238,19 +238,19 @@ priv layer TestSiteLive: TestSite {
 }
 
 /// The site's routes on each reactor.
-priv layer TestSiteRoutes: mcp.Routes needs { mcp.Features, mcp.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    fn serve(r: mcp.Reactor) {
-        provide { TestSiteLive, TestSite.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcp.serve_reactor(r) }
+priv layer TestSiteRoutes: mcpx.Routes needs { mcpx.Features, mcpx.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    fn serve(r: mcpx.Reactor) {
+        provide { TestSiteLive, TestSite.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcpx.serve_reactor(r) }
     }
 }
 
 test "http: other paths go to the program's routes, and the MCP endpoint can be the root" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None, mcp.TokenVerifier.None, TestSiteRoutes } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None, mcpx.TokenVerifier.None, TestSiteRoutes } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let (health, missing, root, page, plain, sse) = scope {
-            let server = fork { mcp.serve_http_with(mcp.conformance.server(), mcp.HttpConfig { path: "/", workers: 2 }, .None, listener) }
+            let server = fork { mcpx.serve_http_with(mcpx.conformance.server(), mcpx.HttpConfig { path: "/", workers: 2 }, .None, listener) }
             defer std.tasks.Task.cancel(move server)
             let h = exchange(port, "GET /health?x=1 HTTP/1.1\r\nHost: localhost\r\nUser-Agent: probe/1\r\nConnection: close\r\n\r\n")
             let m = exchange(port, "GET /.env HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
@@ -271,8 +271,8 @@ test "http: other paths go to the program's routes, and the MCP endpoint can be 
         assert page.body == "<h1>about</h1>"
         assert plain.status == 200
         assert sse.status == 400
-        assert host_allowed(mcp.HttpConfig { allowed_hosts: ["*"] }, "rss2mcp.example.dev")
-        assert !host_allowed(mcp.HttpConfig { allowed_hosts: ["a.example"] }, "b.example")
+        assert host_allowed(mcpx.HttpConfig { allowed_hosts: ["*"] }, "rss2mcp.example.dev")
+        assert !host_allowed(mcpx.HttpConfig { allowed_hosts: ["a.example"] }, "b.example")
     }
 }
 
@@ -314,12 +314,12 @@ priv fn keep_alive_get(raw: i32, path: str) -> u16 needs { std.sys.Net, std.sys.
 }
 
 test "http: idle keep-alive connections hold no worker, stay usable, and close when idle too long" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None, mcp.TokenVerifier.None, TestSiteRoutes } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None, mcpx.TokenVerifier.None, TestSiteRoutes } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let (first, fresh, reused, expired) = scope {
-            let server = fork { mcp.serve_http_with(mcp.conformance.server(), mcp.HttpConfig { path: "/", workers: 2, idle_ms: 1_500 }, .None, listener) }
+            let server = fork { mcpx.serve_http_with(mcpx.conformance.server(), mcpx.HttpConfig { path: "/", workers: 2, idle_ms: 1_500 }, .None, listener) }
             defer std.tasks.Task.cancel(move server)
             // Ten connections, five times the workers, each served once and left open.
             let conns: Vec<i32> = []
@@ -352,12 +352,12 @@ test "http: idle keep-alive connections hold no worker, stay usable, and close w
 }
 
 test "http: past max_connections a new connection waits for one to close" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None, mcp.TokenVerifier.None, TestSiteRoutes } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None, mcpx.TokenVerifier.None, TestSiteRoutes } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let (held, waited, after) = scope {
-            let server = fork { mcp.serve_http_with(mcp.conformance.server(), mcp.HttpConfig { path: "/", workers: 2, max_connections: 2 }, .None, listener) }
+            let server = fork { mcpx.serve_http_with(mcpx.conformance.server(), mcpx.HttpConfig { path: "/", workers: 2, max_connections: 2 }, .None, listener) }
             defer std.tasks.Task.cancel(move server)
             let a = open_raw(port)
             let b = open_raw(port)
@@ -381,12 +381,12 @@ test "http: past max_connections a new connection waits for one to close" {
 }
 
 test "http: more than 64 workers all run: 90 open streams leave a request a worker" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None, mcp.TokenVerifier.None, TestSiteRoutes } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None, mcpx.TokenVerifier.None, TestSiteRoutes } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let (opened, answer, ms) = scope {
-            let server = fork { mcp.serve_http_with(mcp.conformance.server(), mcp.HttpConfig { path: "/mcp", workers: 100 }, .None, listener) }
+            let server = fork { mcpx.serve_http_with(mcpx.conformance.server(), mcpx.HttpConfig { path: "/mcp", workers: 100 }, .None, listener) }
             defer std.tasks.Task.cancel(move server)
             let session = session_of(post(port, ACCEPT_BOTH, INIT))
             // Ninety standalone streams, each holding a worker while it's open.
@@ -416,20 +416,20 @@ test "http: more than 64 workers all run: 90 open streams leave a request a work
 }
 
 test "http: a shared GET is MCP's when Accept ranks text/event-stream, named, highest" {
-    assert mcp.prefers_stream("text/event-stream", .Mcp)
-    assert mcp.prefers_stream("text/event-stream", .Program)
+    assert mcpx.prefers_stream("text/event-stream", .Mcp)
+    assert mcpx.prefers_stream("text/event-stream", .Program)
     // A browser, and curl: no stream asked for.
-    assert !mcp.prefers_stream("text/html,application/xhtml+xml,*/*;q=0.8", .Mcp)
-    assert !mcp.prefers_stream("*/*", .Mcp)
-    assert !mcp.prefers_stream("", .Mcp)
+    assert !mcpx.prefers_stream("text/html,application/xhtml+xml,*/*;q=0.8", .Mcp)
+    assert !mcpx.prefers_stream("*/*", .Mcp)
+    assert !mcpx.prefers_stream("", .Mcp)
     // Ranked equal: the tie setting decides.
-    assert mcp.prefers_stream("application/json, text/event-stream", .Mcp)
-    assert !mcp.prefers_stream("application/json, text/event-stream", .Program)
-    assert mcp.prefers_stream("text/html;q=0.9, text/event-stream", .Program)
-    assert !mcp.prefers_stream("text/event-stream;q=0.5, text/html", .Mcp)
-    assert mcp.prefers_stream("Text/Event-Stream ; q=0.75, text/html;q=0.7", .Program)
+    assert mcpx.prefers_stream("application/json, text/event-stream", .Mcp)
+    assert !mcpx.prefers_stream("application/json, text/event-stream", .Program)
+    assert mcpx.prefers_stream("text/html;q=0.9, text/event-stream", .Program)
+    assert !mcpx.prefers_stream("text/event-stream;q=0.5, text/html", .Mcp)
+    assert mcpx.prefers_stream("Text/Event-Stream ; q=0.75, text/html;q=0.7", .Program)
     // q=0 refuses it.
-    assert !mcp.prefers_stream("text/event-stream;q=0", .Mcp)
+    assert !mcpx.prefers_stream("text/event-stream;q=0", .Mcp)
 }
 
 /// A program's `check_head` that refuses requests carrying `X-Block`.
@@ -441,19 +441,19 @@ priv layer BlockGate: http.Exchange needs { http.Exchange } {
     ..
 }
 
-priv layer BlockedSiteRoutes: mcp.Routes needs { mcp.Features, mcp.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    fn serve(r: mcp.Reactor) {
-        provide { TestSiteLive, TestSite.Http.App, http.Exchange.FromApp, BlockGate, http.WorkerHandler.None } { mcp.serve_reactor(r) }
+priv layer BlockedSiteRoutes: mcpx.Routes needs { mcpx.Features, mcpx.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    fn serve(r: mcpx.Reactor) {
+        provide { TestSiteLive, TestSite.Http.App, http.Exchange.FromApp, BlockGate, http.WorkerHandler.None } { mcpx.serve_reactor(r) }
     }
 }
 
 test "http: the program's check_head sees MCP's requests too" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None, mcp.TokenVerifier.None, BlockedSiteRoutes } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None, mcpx.TokenVerifier.None, BlockedSiteRoutes } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let (blocked, passed) = scope {
-            let server = fork { mcp.serve_http_with(mcp.conformance.server(), mcp.HttpConfig { workers: 2 }, .None, listener) }
+            let server = fork { mcpx.serve_http_with(mcpx.conformance.server(), mcpx.HttpConfig { workers: 2 }, .None, listener) }
             defer std.tasks.Task.cancel(move server)
             let b = exchange(port, "POST /mcp HTTP/1.1\r\nHost: localhost\r\nX-Block: 1\r\nContent-Type: application/json\r\n${ACCEPT_BOTH}Content-Length: ${INIT.len()}\r\nConnection: close\r\n\r\n${INIT}")
             let p = exchange(port, "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n${ACCEPT_BOTH}Content-Length: ${INIT.len()}\r\nConnection: close\r\n\r\n${INIT}")
@@ -475,51 +475,51 @@ priv layer TestClashLive: TestClash {
     fn post() -> str { "mine" }
 }
 
-priv layer ClashRoutes: mcp.Routes needs { mcp.Features, mcp.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    fn serve(r: mcp.Reactor) {
-        provide { TestClashLive, TestClash.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcp.serve_reactor(r) }
+priv layer ClashRoutes: mcpx.Routes needs { mcpx.Features, mcpx.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    fn serve(r: mcpx.Reactor) {
+        provide { TestClashLive, TestClash.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcpx.serve_reactor(r) }
     }
 }
 
 test "http: a program route on MCP's POST ends serving at once" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None, mcp.TokenVerifier.None, ClashRoutes } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None, mcpx.TokenVerifier.None, ClashRoutes } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let start = std.sys.Clock.now()
-        mcp.serve_http_with(mcp.conformance.server(), mcp.HttpConfig {}, .None, listener)
+        mcpx.serve_http_with(mcpx.conformance.server(), mcpx.HttpConfig {}, .None, listener)
         assert std.sys.Clock.now() - start < 5_000_000_000
     }
 }
 
 test "http: try_serve_http_with says that routes conflict" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None, mcp.TokenVerifier.None, ClashRoutes } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None, mcpx.TokenVerifier.None, ClashRoutes } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
-        let ended = try mcp.try_serve_http_with(mcp.conformance.server(), mcp.HttpConfig { reactors: 2 }, .None, listener)
+        let ended = try mcpx.try_serve_http_with(mcpx.conformance.server(), mcpx.HttpConfig { reactors: 2 }, .None, listener)
         assert ended is .Err(.Routes(.Duplicate { method: .Post, path: "/mcp", .. }))
     }
 }
 
 test "http: try_serve_http_with says that the listener failed" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None, mcp.TokenVerifier.None, mcp.Routes.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None, mcpx.TokenVerifier.None, mcpx.Routes.None } {
         // Closed already.
         let closed = std.os.from_raw(-1)
-        let ended = try mcp.try_serve_http_with(mcp.conformance.server(), mcp.HttpConfig {}, .None, closed)
+        let ended = try mcpx.try_serve_http_with(mcpx.conformance.server(), mcpx.HttpConfig {}, .None, closed)
         let _ = std.os.into_raw(move closed)
         assert ended is .Err(.Listener(_))
     }
 }
 
 test "http: try_serve_http_with returns without a failure when its scope is cancelled" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None, mcp.TokenVerifier.None, mcp.Routes.None } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None, mcpx.TokenVerifier.None, mcpx.Routes.None } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let failed = std.sync.Shared.new_mutex<bool>(false)
         defer std.sync.Shared.release_mutex(move failed)
         let init = scope {
             let server = fork {
-                let ended = try mcp.try_serve_http_with(mcp.conformance.server(), mcp.HttpConfig {}, .None, listener)
+                let ended = try mcpx.try_serve_http_with(mcpx.conformance.server(), mcpx.HttpConfig {}, .None, listener)
                 if ended is .Err(_) { std.sync.Shared.with_mutex(failed) { mut f => f = true } }
             }
             defer std.tasks.Task.cancel(move server)
@@ -531,31 +531,31 @@ test "http: try_serve_http_with returns without a failure when its scope is canc
 }
 
 /// A server per `/{owner}/{repo}`, named by its path; `/gone/*` is refused.
-priv layer TestServers: mcp.Servers {
-    fn server(base: mcp.Server, req: mcp.ServerRequest) -> mcp.Server fails { mcp.Refusal } {
-        if req.path.starts_with("/gone/") { fail mcp.Refusal { status: 404, message: "no ${req.path}", headers: "X-Why: ${req.header("x-why") ?? "-"}\r\n" } }
+priv layer TestServers: mcpx.Servers {
+    fn server(base: mcpx.Server, req: mcpx.ServerRequest) -> mcpx.Server fails { mcpx.Refusal } {
+        if req.path.starts_with("/gone/") { fail mcpx.Refusal { status: 404, message: "no ${req.path}", headers: "X-Why: ${req.header("x-why") ?? "-"}\r\n" } }
         let path = req.path.clone()
         let name = path[1..path.len()].clone().replace("/", "-").lower()
-        let skill = (try mcp.skill("skill://${name}", [mcp.SkillFile.text("SKILL.md", "---\nname: ${name}\ndescription: d\n---\n")])).ok() ?? fail mcp.Refusal { status: 500, message: "bad skill" }
-        mcp.Server { skills: [skill], ..base.clone() }
+        let skill = (try mcpx.skill("skill://${name}", [mcpx.SkillFile.text("SKILL.md", "---\nname: ${name}\ndescription: d\n---\n")])).ok() ?? fail mcpx.Refusal { status: 500, message: "bad skill" }
+        mcpx.Server { skills: [skill], ..base.clone() }
     }
 }
 
-priv layer TestServersRoutes: mcp.Routes needs { mcp.Features, mcp.Servers, mcp.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    fn serve(r: mcp.Reactor) {
-        provide { TestSiteLive, TestSite.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcp.serve_reactor_for(r) }
+priv layer TestServersRoutes: mcpx.Routes needs { mcpx.Features, mcpx.Servers, mcpx.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    fn serve(r: mcpx.Reactor) {
+        provide { TestSiteLive, TestSite.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcpx.serve_reactor_for(r) }
     }
 }
 
 test "http: a server chosen by the request's path" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.Tools.None, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None, mcp.TokenVerifier.None, TestServers, TestServersRoutes } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.Tools.None, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None, mcpx.TokenVerifier.None, TestServers, TestServersRoutes } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
-        let base = mcp.Server { info: mcp.Implementation { name: "many", version: "1" } }
+        let base = mcpx.Server { info: mcp.Implementation { name: "many", version: "1" } }
         let listing = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"skills/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{},\"io.modelcontextprotocol/clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}}"
         let (one, two, gone, shallow, get, health) = scope {
-            let server = fork { mcp.serve_http_with(base, mcp.HttpConfig { path: "/{owner}/{repo}", more_paths: ["/{owner}/{repo}/*ref"], workers: 2 }, .None, listener) }
+            let server = fork { mcpx.serve_http_with(base, mcpx.HttpConfig { path: "/{owner}/{repo}", more_paths: ["/{owner}/{repo}/*ref"], workers: 2 }, .None, listener) }
             defer std.tasks.Task.cancel(move server)
             let headers = "Host: localhost\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: skills/list\r\nX-Why: test\r\n${ACCEPT_BOTH}Content-Length: ${listing.len()}\r\nConnection: close\r\n\r\n${listing}"
             let one = exchange(port, "POST /acme/one HTTP/1.1\r\n${headers}")
@@ -582,17 +582,17 @@ test "http: a server chosen by the request's path" {
 }
 
 test "http: a path pattern fits as pkg/http routes it" {
-    assert mcp.path_matches("/mcp", "/mcp")
-    assert !mcp.path_matches("/mcp", "/mcp/x")
-    assert mcp.path_matches("/{a}/{b}", "/x/y")
-    assert !mcp.path_matches("/{a}/{b}", "/x/")
-    assert !mcp.path_matches("/{a}/{b}", "/x")
-    assert !mcp.path_matches("/{a}/{b}", "/x/y/z")
-    assert mcp.path_matches("/{a}/{b}/*c", "/x/y/z/w")
-    assert mcp.path_matches("/{a}/{b}/*c", "/x/y/")
-    assert !mcp.path_matches("/{a}/{b}/*c", "/x/y")
-    assert mcp.path_matches("/v{n}.json", "/v2.json")
-    assert !mcp.path_matches("/v{n}.json", "/v.json")
+    assert mcpx.path_matches("/mcp", "/mcp")
+    assert !mcpx.path_matches("/mcp", "/mcp/x")
+    assert mcpx.path_matches("/{a}/{b}", "/x/y")
+    assert !mcpx.path_matches("/{a}/{b}", "/x/")
+    assert !mcpx.path_matches("/{a}/{b}", "/x")
+    assert !mcpx.path_matches("/{a}/{b}", "/x/y/z")
+    assert mcpx.path_matches("/{a}/{b}/*c", "/x/y/z/w")
+    assert mcpx.path_matches("/{a}/{b}/*c", "/x/y/")
+    assert !mcpx.path_matches("/{a}/{b}/*c", "/x/y")
+    assert mcpx.path_matches("/v{n}.json", "/v2.json")
+    assert !mcpx.path_matches("/v{n}.json", "/v.json")
 }
 
 /// A result larger than pkg/http takes from a stream at once, of characters longer than a byte.
@@ -600,13 +600,13 @@ priv const BIG_PARTS: u64 = 300_000
 
 priv fn big_text() -> str { "é€".repeat(BIG_PARTS) }
 
-priv layer BigTool: mcp.Tools {
-    fn list() -> Vec<mcp.Tool> { [mcp.Tool { name: "big", description: .Some("Answers with a lot of text") }] }
-    fn call(_ctx: mcp.Ctx, _name: str, _args: std.json.Value) -> mcp.CallToolResult { mcp.CallToolResult.text(big_text()) }
+priv layer BigTool: mcpx.Tools {
+    fn list() -> Vec<mcpx.Tool> { [mcpx.Tool { name: "big", description: .Some("Answers with a lot of text") }] }
+    fn call(_ctx: mcpx.Ctx, _name: str, _args: std.json.Value) -> mcpx.CallToolResult { mcpx.CallToolResult.text(big_text()) }
 }
 
 test "http: a streamed result of any size arrives whole" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, BigTool, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, BigTool, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
         let call = with_server { port =>
             let s = session_of(post(port, ACCEPT_BOTH, INIT))
             post(port, "${ACCEPT_BOTH}Mcp-Session-Id: ${s}\r\n", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"big\"}}")
@@ -618,12 +618,12 @@ test "http: a streamed result of any size arrives whole" {
 }
 
 test "http: a JSON answer may be larger than max_body" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let init = scope {
-            let server = fork { mcp.serve_http(mcp.Server { instructions: big_text(), ..mcp.conformance.server() }, mcp.HttpConfig { workers: 1, max_body: 4_096 }, listener) }
+            let server = fork { mcpx.serve_http(mcpx.Server { instructions: big_text(), ..mcpx.conformance.server() }, mcpx.HttpConfig { workers: 1, max_body: 4_096 }, listener) }
             defer std.tasks.Task.cancel(move server)
             post(port, ACCEPT_BOTH, INIT)
         }
@@ -632,36 +632,36 @@ test "http: a JSON answer may be larger than max_body" {
     }
 }
 
-/// Everything waiting on `stream`, checking that no piece is larger than `mcp.MAX_OUT` and that
+/// Everything waiting on `stream`, checking that no piece is larger than `mcpx.MAX_OUT` and that
 /// only the last one ends the response.
-priv fn drain_out(stream: u64) -> str needs { mcp.Sessions } {
+priv fn drain_out(stream: u64) -> str needs { mcpx.Sessions } {
     let out = ""
     loop {
-        let o = mcp.Sessions.take_out(stream)
-        if o.text.len() > mcp.MAX_OUT { return "a piece of ${o.text.len()} bytes" }
+        let o = mcpx.Sessions.take_out(stream)
+        if o.text.len() > mcpx.MAX_OUT { return "a piece of ${o.text.len()} bytes" }
         out.push(o.text)
         if o.end || o.text.is_empty() { break out }
     }
 }
 
 test "sessions: take_out answers in pieces, and a resumed stream starts over" {
-    provide { std.sys.Host, mcp.Sessions.Memory } {
-        let stream = mcp.Sessions.open_stream("s", .Sse)
-        let _ = mcp.Sessions.send_raw(stream, big_text())
+    provide { std.sys.Host, mcpx.Sessions.Memory } {
+        let stream = mcpx.Sessions.open_stream("s", .Sse)
+        let _ = mcpx.Sessions.send_raw(stream, big_text())
         // More may be sent before all of it is taken.
-        let first = mcp.Sessions.take_out(stream)
-        let _ = mcp.Sessions.send_raw(stream, "more")
-        mcp.Sessions.end_out(stream)
+        let first = mcpx.Sessions.take_out(stream)
+        let _ = mcpx.Sessions.send_raw(stream, "more")
+        mcpx.Sessions.end_out(stream)
         assert !first.end
         assert "${first.text}${drain_out(stream)}" == "${big_text()}more"
-        assert mcp.Sessions.take_out(stream).end
+        assert mcpx.Sessions.take_out(stream).end
 
         // The client goes away with part of an event taken: it gets the whole event again.
-        let lost = mcp.Sessions.open_stream("s", .Sse)
-        mcp.Sessions.emit(lost, big_text())
-        let _ = mcp.Sessions.take_out(lost)
-        mcp.Sessions.left(lost)
-        assert mcp.Sessions.resume(lost, 0)
+        let lost = mcpx.Sessions.open_stream("s", .Sse)
+        mcpx.Sessions.emit(lost, big_text())
+        let _ = mcpx.Sessions.take_out(lost)
+        mcpx.Sessions.left(lost)
+        assert mcpx.Sessions.resume(lost, 0)
         assert drain_out(lost).contains(big_text())
     }
 }

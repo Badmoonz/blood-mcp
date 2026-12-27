@@ -2,13 +2,13 @@
 /// (webhooks it receives, a message bus): the program emits each event as it happens, and the
 /// event type's check function reads the buffer. Its cursors belong to this process, so a client
 /// resuming with one from before a restart is told `truncated` and given what the buffer holds.
-namespace mcp
+namespace mcpx
 
-pub shareable service mcp.EventBuffer {
+pub shareable service mcpx.EventBuffer {
     /// Adds an event of type `name`. An empty `timestamp` is now.
-    fn emit(name: str, e: mcp.EventEmit);
+    fn emit(name: str, e: mcpx.EventEmit);
     /// The events of `req.name` since `req.cursor`, a cursor this buffer gave.
-    fn read(req: mcp.EventRequest) -> mcp.EventBatch;
+    fn read(req: mcpx.EventRequest) -> mcpx.EventBatch;
 }
 
 priv struct Buffered {
@@ -16,7 +16,7 @@ priv struct Buffered {
     name: str
     /// When it was emitted (wall ms), for `max_age_ms`.
     at_ms: u64
-    emit: mcp.EventEmit
+    emit: mcpx.EventEmit
 }
 
 priv struct BufferState {
@@ -26,15 +26,15 @@ priv struct BufferState {
 }
 
 /// A buffer keeping each event for `max_age_ms`, and at most `max_events` of them.
-pub layer mcp.EventBuffer.Memory(max_age_ms: u64, max_events: u64): mcp.EventBuffer needs { std.sys.Clock, std.sys.Random } {
+pub layer mcpx.EventBuffer.Memory(max_age_ms: u64, max_events: u64): mcpx.EventBuffer needs { std.sys.Clock, std.sys.Random } {
     let state: std.sync.Shared<std.sync.Mutex<BufferState>> = std.sync.Shared.new_mutex<BufferState>(BufferState {})
     /// Tells this process's cursors from another's.
     let epoch: str = random_token(6)
 
-    fn emit(name: str, e: mcp.EventEmit) {
-        let now = mcp.wall_ms()
+    fn emit(name: str, e: mcpx.EventEmit) {
+        let now = mcpx.wall_ms()
         let stamped = e.clone()
-        if stamped.timestamp.is_empty() { stamped.timestamp = mcp.rfc3339_ms(now) }
+        if stamped.timestamp.is_empty() { stamped.timestamp = mcpx.rfc3339_ms(now) }
         std.sync.Shared.with_mutex(state) { mut s =>
             s.seq += 1
             let kept: Vec<Buffered> = []
@@ -47,11 +47,11 @@ pub layer mcp.EventBuffer.Memory(max_age_ms: u64, max_events: u64): mcp.EventBuf
         }
     }
 
-    fn read(req: mcp.EventRequest) -> mcp.EventBatch {
-        let now = mcp.wall_ms()
+    fn read(req: mcpx.EventRequest) -> mcpx.EventBatch {
+        let now = mcpx.wall_ms()
         std.sync.Shared.with_mutex(state) { mut s =>
             let head = "${epoch}:${s.seq}"
-            let .Some(c) = req.cursor else { return mcp.EventBatch { cursor: .Some(head) } }
+            let .Some(c) = req.cursor else { return mcpx.EventBatch { cursor: .Some(head) } }
             let oldest = if s.entries.is_empty() { s.seq + 1 } else { s.entries[0].seq }
             // A cursor of this buffer, still in its window, reads on from there; any other gets
             // what the buffer holds, as a gap.
@@ -64,7 +64,7 @@ pub layer mcp.EventBuffer.Memory(max_age_ms: u64, max_events: u64): mcp.EventBuf
                 .Some(age) => if now > age { now - age } else { 0 },
                 .None => 0,
             }
-            let events: Vec<mcp.EventEmit> = []
+            let events: Vec<mcpx.EventEmit> = []
             let last = start
             let more = for b in s.entries {
                 if b.seq <= start { continue }
@@ -83,7 +83,7 @@ pub layer mcp.EventBuffer.Memory(max_age_ms: u64, max_events: u64): mcp.EventBuf
                 }
                 any
             }
-            mcp.EventBatch { events, cursor: .Some("${epoch}:${last}"), truncated: truncated || skipped_by_age, has_more: more }
+            mcpx.EventBatch { events, cursor: .Some("${epoch}:${last}"), truncated: truncated || skipped_by_age, has_more: more }
         }
     }
 }

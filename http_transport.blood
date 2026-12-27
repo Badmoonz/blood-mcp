@@ -2,12 +2,12 @@
 /// GET (an SSE stream for the server's messages, or a resumed stream with `Last-Event-ID`) and
 /// DELETE (ending a session). Requests whose handlers may talk to the client (`tools/call`,
 /// `prompts/get`, `resources/read`) answer with an SSE stream; the rest answer with JSON.
-namespace mcp
+namespace mcpx
 
 /// Settings for `serve_http`.
-pub struct mcp.HttpConfig {
+pub struct mcpx.HttpConfig {
     /// The MCP endpoint's path, or a pkg/http route pattern (`/{org}/{repo}`, `/docs/*rest`)
-    /// for a program that serves many endpoints (`mcp.serve_reactor_for`).
+    /// for a program that serves many endpoints (`mcpx.serve_reactor_for`).
     pub path: str = "/mcp"
     /// More paths or patterns served like `path`.
     pub more_paths: Vec<str> = []
@@ -35,31 +35,31 @@ pub struct mcp.HttpConfig {
     pub retry_ms: u64 = 500
     /// Who answers a `GET` of `path` that the program has a route for too, when its `Accept`
     /// ranks `text/event-stream` as high as anything else it lists.
-    pub on_tie: mcp.Tie = .Mcp
+    pub on_tie: mcpx.Tie = .Mcp
 }
 
 /// Who wins a tie on a route MCP shares with the program.
 @derive(Copy, Eq, Show)
-pub enum mcp.Tie {
+pub enum mcpx.Tie {
     Mcp
     Program
 }
 
 /// A listener on `127.0.0.1:port`; port `0` picks a free one (see `std.sys.Net.local_port`).
-pub fn mcp.listen_local(port: u16) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+pub fn mcpx.listen_local(port: u16) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
     std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions {})?
 }
 
 /// Serves MCP over Streamable HTTP on `listener` until the enclosing task scope is cancelled,
 /// with `config.workers` handlers at a time.
-pub fn mcp.serve_http(server: mcp.Server, config: mcp.HttpConfig, listener: std.os.Fd) needs { mcp.Features, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    provide { mcp.TokenVerifier.None } {
-        provide { mcp.Routes.None } { mcp.serve_listener(server, config, .None, listener) }
+pub fn mcpx.serve_http(server: mcpx.Server, config: mcpx.HttpConfig, listener: std.os.Fd) needs { mcpx.Features, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    provide { mcpx.TokenVerifier.None } {
+        provide { mcpx.Routes.None } { mcpx.serve_listener(server, config, .None, listener) }
     }
 }
 
 /// `serve_http` (or with `auth`, `serve_http_auth`) mounted in a program's own pkg/http routes,
-/// which `mcp.Routes` provides on each reactor thread. Its `http.Exchange` (a
+/// which `mcpx.Routes` provides on each reactor thread. Its `http.Exchange` (a
 /// `@derive(http.Api)` service's `App` under `http.Exchange.FromApp`, say) answers every
 /// request but MCP's.
 ///
@@ -68,28 +68,28 @@ pub fn mcp.serve_http(server: mcp.Server, config: mcp.HttpConfig, listener: std.
 /// too: MCP answers a `GET` whose `Accept` lists `text/event-stream` above all else it lists
 /// (`config.on_tie` settles a tie), and a `DELETE` with an `Mcp-Session-Id`; the program's
 /// route answers the rest, with its own body plan. A program `POST` on `config.path` is a
-/// `RouteConflict`, and serving ends at once (`mcp.try_serve_http_with` fails with it).
+/// `RouteConflict`, and serving ends at once (`mcpx.try_serve_http_with` fails with it).
 ///
 /// The program's `check_head` sees every request, MCP's included: for logging, or to refuse
 /// one. Its `BodyPlan.Worker` routes run on the `http.WorkerHandler` it provides
 /// (`http.WorkerHandler.None` when it has none).
-pub fn mcp.serve_http_with(server: mcp.Server, config: mcp.HttpConfig, auth: Option<mcp.AuthConfig>, listener: std.os.Fd) needs { mcp.Features, mcp.Routes, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    mcp.serve_listener(server, config, auth, listener)
+pub fn mcpx.serve_http_with(server: mcpx.Server, config: mcpx.HttpConfig, auth: Option<mcpx.AuthConfig>, listener: std.os.Fd) needs { mcpx.Features, mcpx.Routes, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    mcpx.serve_listener(server, config, auth, listener)
 }
 
 /// `serve_http_with`, failing with why serving ended when it wasn't its scope's being cancelled.
 /// `serve_http`, `serve_http_auth` and `serve_http_with` return then, without saying so. With
 /// several reactors, it waits for each to end, and fails with the first failure.
 ///
-/// Provide `mcp.Routes.None` for a program without routes of its own, and
-/// `mcp.TokenVerifier.None` without `auth`.
-pub fn mcp.try_serve_http_with(server: mcp.Server, config: mcp.HttpConfig, auth: Option<mcp.AuthConfig>, listener: std.os.Fd) needs { mcp.Features, mcp.Routes, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { mcp.ServeError } {
-    mcp.try_serve_listener(server, config, auth, listener)?
+/// Provide `mcpx.Routes.None` for a program without routes of its own, and
+/// `mcpx.TokenVerifier.None` without `auth`.
+pub fn mcpx.try_serve_http_with(server: mcpx.Server, config: mcpx.HttpConfig, auth: Option<mcpx.AuthConfig>, listener: std.os.Fd) needs { mcpx.Features, mcpx.Routes, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { mcpx.ServeError } {
+    mcpx.try_serve_listener(server, config, auth, listener)?
 }
 
 /// Why serving ended by itself.
 @derive(std.Show)
-pub enum mcp.ServeError {
+pub enum mcpx.ServeError {
     /// The program's routes conflict with MCP's, or with each other.
     Routes(http.RouteConflict)
     /// The listener failed: it's closed or isn't a socket, say.
@@ -99,21 +99,21 @@ pub enum mcp.ServeError {
 }
 
 /// `serve_http` for a server that checks tokens: every request needs a bearer token the
-/// `mcp.TokenVerifier` accepts, issued for `auth.resource` and holding `auth.required_scopes`.
+/// `mcpx.TokenVerifier` accepts, issued for `auth.resource` and holding `auth.required_scopes`.
 /// The Protected Resource Metadata is served at its well-known paths.
-pub fn mcp.serve_http_auth(server: mcp.Server, config: mcp.HttpConfig, auth: mcp.AuthConfig, listener: std.os.Fd) needs { mcp.Features, mcp.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    provide { mcp.Routes.None } { mcp.serve_listener(server, config, .Some(auth.clone()), listener) }
+pub fn mcpx.serve_http_auth(server: mcpx.Server, config: mcpx.HttpConfig, auth: mcpx.AuthConfig, listener: std.os.Fd) needs { mcpx.Features, mcpx.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    provide { mcpx.Routes.None } { mcpx.serve_listener(server, config, .Some(auth.clone()), listener) }
 }
 
 /// A program's own routes, beside MCP's. pkg/http's `http.Exchange` belongs to one reactor
 /// thread, so `serve` runs on each: it provides the program's `http.Exchange` and
-/// `http.WorkerHandler` there, and calls `mcp.serve_reactor(r)` under them.
-pub shareable service mcp.Routes {
-    fn serve(r: mcp.Reactor);
+/// `http.WorkerHandler` there, and calls `mcpx.serve_reactor(r)` under them.
+pub shareable service mcpx.Routes {
+    fn serve(r: mcpx.Reactor);
 }
 
-/// What an `mcp.Servers` layer knows of the request it chooses a server for.
-pub struct mcp.ServerRequest {
+/// What an `mcpx.Servers` layer knows of the request it chooses a server for.
+pub struct mcpx.ServerRequest {
     /// The request's path as sent (percent-encoded), without its query.
     pub path: str
     pub query: str
@@ -122,7 +122,7 @@ pub struct mcp.ServerRequest {
 }
 
 /// The value of header `name` (lower case), or `None`. Of a repeated header, the last.
-pub fn mcp.ServerRequest.header(r: mcp.ServerRequest, name: str) -> Option<str> {
+pub fn mcpx.ServerRequest.header(r: mcpx.ServerRequest, name: str) -> Option<str> {
     let found: Option<str> = .None
     for (n, v) in r.headers {
         if n == name { found = .Some(v.clone()) }
@@ -131,49 +131,49 @@ pub fn mcp.ServerRequest.header(r: mcp.ServerRequest, name: str) -> Option<str> 
 }
 
 /// Why no server answers a request: the HTTP status, and the JSON-RPC error's message.
-pub struct mcp.Refusal {
+pub struct mcpx.Refusal {
     pub status: u16
     pub message: str
     /// Extra response header lines, each ending in `\r\n`.
     pub headers: str = ""
 }
 
-/// Chooses the `mcp.Server` that answers a `POST`, for a program that serves many endpoints
+/// Chooses the `mcpx.Server` that answers a `POST`, for a program that serves many endpoints
 /// from one process (`HttpConfig.path` is a pattern). `base` is the server given to
 /// `serve_http_with`: answer it with what differs, such as `skills`. Runs on a worker, for
 /// every message, so it may block, and should cache what is slow to find.
 ///
 /// It chooses only the server. The feature layers and sessions are the program's, shared by
 /// every endpoint: a 2025-11-25 session opened at one path is accepted at another.
-pub shareable service mcp.Servers {
-    fn server(base: mcp.Server, req: mcp.ServerRequest) -> mcp.Server from {} fails { mcp.Refusal };
+pub shareable service mcpx.Servers {
+    fn server(base: mcpx.Server, req: mcpx.ServerRequest) -> mcpx.Server from {} fails { mcpx.Refusal };
 }
 
 /// One server for every request.
-pub layer mcp.Servers.One: mcp.Servers {
-    fn server(base: mcp.Server, _req: mcp.ServerRequest) -> mcp.Server { base.clone() }
+pub layer mcpx.Servers.One: mcpx.Servers {
+    fn server(base: mcpx.Server, _req: mcpx.ServerRequest) -> mcpx.Server { base.clone() }
 }
 
 /// No routes of the program's own.
-pub layer mcp.Routes.None: mcp.Routes needs { mcp.Features, mcp.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    fn serve(r: mcp.Reactor) {
-        provide { mcp.NoRoutes, http.WorkerHandler.None } { mcp.serve_reactor(r) }
+pub layer mcpx.Routes.None: mcpx.Routes needs { mcpx.Features, mcpx.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    fn serve(r: mcpx.Reactor) {
+        provide { mcpx.NoRoutes, http.WorkerHandler.None } { mcpx.serve_reactor(r) }
     }
 }
 
 /// No routes of the program's own: every request but MCP's gets `404` (or `405`).
-pub layer mcp.NoRoutes: http.Exchange {
+pub layer mcpx.NoRoutes: http.Exchange {
     fn routes(mut _b: http.RouterBuilder) fails { http.RouteConflict } {}
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         http.Outcome.Reply(http.unmatched_response(req) ?? http.Response.text(404u16, "not found"))
     }
 }
 
-/// One reactor thread's share of a server, for `mcp.serve_reactor`.
-pub linear struct mcp.Reactor {
-    priv server: mcp.Server
-    priv config: mcp.HttpConfig
-    priv auth: Option<mcp.AuthConfig>
+/// One reactor thread's share of a server, for `mcpx.serve_reactor`.
+pub linear struct mcpx.Reactor {
+    priv server: mcpx.Server
+    priv config: mcpx.HttpConfig
+    priv auth: Option<mcpx.AuthConfig>
     /// The listener's descriptor, which the caller of `serve_http_with` owns.
     priv listener: i32
     priv jobs: std.sync.Sink<Job>
@@ -181,13 +181,13 @@ pub linear struct mcp.Reactor {
     priv shard: u64
     priv shards: u64
     /// The first reactor's failure.
-    priv failure: std.sync.Shared<std.sync.Mutex<Option<mcp.ServeError>>>
+    priv failure: std.sync.Shared<std.sync.Mutex<Option<mcpx.ServeError>>>
 }
 
 // Serving, over pkg/http's reactor: one thread holds every connection and writes every
 // response. Requests run on a worker pool (`McpWorker`), which answers JSON at once or opens a
 // stream: a session stream whose outbox the reactor sends (`McpExchange.pull`), fed by the
-// handler on a stream runner (`mcp.stream_runner`).
+// handler on a stream runner (`mcpx.stream_runner`).
 
 /// What a connection's current exchange is, so that `on_close` knows what its end means.
 @derive(Copy, Eq)
@@ -212,13 +212,13 @@ priv struct ConnTable {
 /// Work for the stream runners: a handler whose messages go out on a stream.
 priv enum Job {
     /// A 2025-11-25 request on `session`, answered on its SSE stream.
-    Legacy { server: mcp.Server, session: str, stream: u64, msg: mcp.Incoming }
+    Legacy { server: mcpx.Server, session: str, stream: u64, msg: mcpx.Incoming }
     /// A 2026-07-28 request. Streaming, its answer goes out on its SSE stream; else it's the
     /// stream's `answer`, which a worker waits for.
-    Modern { server: mcp.Server, stream: u64, msg: mcp.Incoming, meta: mcp.RequestMeta, streaming: bool }
+    Modern { server: mcpx.Server, stream: u64, msg: mcpx.Incoming, meta: mcpx.RequestMeta, streaming: bool }
     /// An `events/stream` push subscription: its first notifications, then it joins the
     /// `PushTable`.
-    Push { start: mcp.PushStart, id: str, principal: str, stream: u64 }
+    Push { start: mcpx.PushStart, id: str, principal: str, stream: u64 }
     /// One step of the push subscription on `stream`, which the push clock found due.
     PushStep { stream: u64 }
 }
@@ -229,7 +229,7 @@ priv struct PushTable {
 }
 
 priv struct PushEntry {
-    state: mcp.PushState
+    state: mcpx.PushState
     /// A runner has its step.
     busy: bool = false
 }
@@ -239,74 +239,74 @@ priv const PUSH_TICK_MS: i64 = 50
 
 /// Heads of the pkg/http workers, across every reactor: they answer requests, so blocking
 /// handlers don't stall a reactor. The rest of `config.workers` run streams.
-priv fn mcp.pool_workers(config: mcp.HttpConfig) -> u64 needs { std.tasks.Tasks } {
+priv fn mcpx.pool_workers(config: mcpx.HttpConfig) -> u64 needs { std.tasks.Tasks } {
     let cap = http.WorkerPool.max_workers() / 2
     std.num.max(1, std.num.min(config.workers, cap))
 }
 
 /// How many reactors serve: `config.reactors`, at least one, and no more than there are pool
 /// workers, since each needs one of its own.
-priv fn mcp.reactor_count(config: mcp.HttpConfig) -> u64 needs { std.tasks.Tasks } {
-    std.num.max(1, std.num.min(std.num.min(config.reactors, RUN_GROUP), mcp.pool_workers(config)))
+priv fn mcpx.reactor_count(config: mcpx.HttpConfig) -> u64 needs { std.tasks.Tasks } {
+    std.num.max(1, std.num.min(std.num.min(config.reactors, RUN_GROUP), mcpx.pool_workers(config)))
 }
 
-priv fn mcp.serve_listener(server: mcp.Server, config: mcp.HttpConfig, auth: Option<mcp.AuthConfig>, listener: std.os.Fd) needs { mcp.Features, mcp.Routes, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+priv fn mcpx.serve_listener(server: mcpx.Server, config: mcpx.HttpConfig, auth: Option<mcpx.AuthConfig>, listener: std.os.Fd) needs { mcpx.Features, mcpx.Routes, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     // A failure ends serving, as `serve_http` documents.
-    let _ended: Option<()> = (try mcp.try_serve_listener(server, config, auth, listener)).ok()
+    let _ended: Option<()> = (try mcpx.try_serve_listener(server, config, auth, listener)).ok()
 }
 
-priv fn mcp.try_serve_listener(server: mcp.Server, config: mcp.HttpConfig, auth: Option<mcp.AuthConfig>, listener: std.os.Fd) needs { mcp.Features, mcp.Routes, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { mcp.ServeError } {
-    let webhook_workers = mcp.Webhooks.workers()
+priv fn mcpx.try_serve_listener(server: mcpx.Server, config: mcpx.HttpConfig, auth: Option<mcpx.AuthConfig>, listener: std.os.Fd) needs { mcpx.Features, mcpx.Routes, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { mcpx.ServeError } {
+    let webhook_workers = mcpx.Webhooks.workers()
     let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move jobs)
     let table = std.sync.Shared.new_mutex<ConnTable>(ConnTable {})
     defer std.sync.Shared.release_mutex(move table)
     let pushes = std.sync.Shared.new_mutex<PushTable>(PushTable {})
     defer std.sync.Shared.release_mutex(move pushes)
-    let failure = std.sync.Shared.new_mutex<Option<mcp.ServeError>>(.None)
+    let failure = std.sync.Shared.new_mutex<Option<mcpx.ServeError>>(.None)
     defer std.sync.Shared.release_mutex(move failure)
-    let reactors = mcp.reactor_count(config)
+    let reactors = mcpx.reactor_count(config)
     scope {
-        let runners = fork { mcp.stream_runners(jobs, pushes, config.workers) }
-        let clock = fork { mcp.push_clock(jobs, pushes) }
-        let hooks = fork { mcp.webhook_workers(webhook_workers) }
+        let runners = fork { mcpx.stream_runners(jobs, pushes, config.workers) }
+        let clock = fork { mcpx.push_clock(jobs, pushes) }
+        let hooks = fork { mcpx.webhook_workers(webhook_workers) }
         // Each reactor waits on the one listener, and the kernel hands a new connection to one
         // of them.
         let raw = listener.borrow().raw_fd()
-        let _ = std.tasks.run_workers(reactors) { shard => mcp.run_reactor(server, config, auth, raw, jobs, table, failure, shard, reactors) }
+        let _ = std.tasks.run_workers(reactors) { shard => mcpx.run_reactor(server, config, auth, raw, jobs, table, failure, shard, reactors) }
         jobs.close()
         std.tasks.Task.join_ok(move runners)
         std.tasks.Task.join_ok(move clock)
         std.tasks.Task.join_ok(move hooks)
     }
-    let failed = std.sync.Shared.with_mutex(failure) { mut f => std.mem.replace(mut f, Option<mcp.ServeError>.None) }
+    let failed = std.sync.Shared.with_mutex(failure) { mut f => std.mem.replace(mut f, Option<mcpx.ServeError>.None) }
     if failed is .Some(e) { fail e }
 }
 
-/// Hands reactor `shard` to the program's `mcp.Routes`.
-priv fn mcp.run_reactor(server: mcp.Server, config: mcp.HttpConfig, auth: Option<mcp.AuthConfig>, listener: i32, jobs: std.sync.Channel<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, failure: std.sync.Shared<std.sync.Mutex<Option<mcp.ServeError>>>, shard: u64, shards: u64) needs { mcp.Routes } {
-    let r = mcp.Reactor { server: server.clone(), config: config.clone(), auth: auth.clone(), listener, jobs: jobs.sink(), table: table.share(), shard, shards, failure: failure.share() }
-    mcp.Routes.serve(r)
-    let mcp.Reactor { jobs: own_jobs, table: own_table, failure: own_failure, .. } = move r
+/// Hands reactor `shard` to the program's `mcpx.Routes`.
+priv fn mcpx.run_reactor(server: mcpx.Server, config: mcpx.HttpConfig, auth: Option<mcpx.AuthConfig>, listener: i32, jobs: std.sync.Channel<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, failure: std.sync.Shared<std.sync.Mutex<Option<mcpx.ServeError>>>, shard: u64, shards: u64) needs { mcpx.Routes } {
+    let r = mcpx.Reactor { server: server.clone(), config: config.clone(), auth: auth.clone(), listener, jobs: jobs.sink(), table: table.share(), shard, shards, failure: failure.share() }
+    mcpx.Routes.serve(r)
+    let mcpx.Reactor { jobs: own_jobs, table: own_table, failure: own_failure, .. } = move r
     std.sync.Sink.release(move own_jobs)
     std.sync.Shared.release_mutex(move own_table)
     std.sync.Shared.release_mutex(move own_failure)
 }
 
 /// Records why a reactor stopped, unless another did first.
-priv fn mcp.record_failure(failure: std.sync.Shared<std.sync.Mutex<Option<mcp.ServeError>>>, e: mcp.ServeError) {
-    std.sync.Shared.with_mutex(failure) { mut f => if f.is_none() { f = Option<mcp.ServeError>.Some(e.clone()) } }
+priv fn mcpx.record_failure(failure: std.sync.Shared<std.sync.Mutex<Option<mcpx.ServeError>>>, e: mcpx.ServeError) {
+    std.sync.Shared.with_mutex(failure) { mut f => if f.is_none() { f = Option<mcpx.ServeError>.Some(e.clone()) } }
 }
 
 /// Serves reactor `r` under the program's `http.Exchange` and `http.WorkerHandler`, with a worker
 /// pool of its own (pkg/http binds a pool to one reactor), until the scope is cancelled or
-/// serving fails, which `mcp.try_serve_http_with` reports. For `mcp.Routes.serve`.
-pub fn mcp.serve_reactor(r: mcp.Reactor) needs { mcp.Features, mcp.TokenVerifier, http.Exchange, http.WorkerHandler, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    provide { mcp.Servers.One } { mcp.serve_reactor_for(r) }
+/// serving fails, which `mcpx.try_serve_http_with` reports. For `mcpx.Routes.serve`.
+pub fn mcpx.serve_reactor(r: mcpx.Reactor) needs { mcpx.Features, mcpx.TokenVerifier, http.Exchange, http.WorkerHandler, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    provide { mcpx.Servers.One } { mcpx.serve_reactor_for(r) }
 }
 
-/// `serve_reactor`, with the server for each `POST` chosen by the program's `mcp.Servers`.
-pub fn mcp.serve_reactor_for(r: mcp.Reactor) needs { mcp.Features, mcp.Servers, mcp.TokenVerifier, http.Exchange, http.WorkerHandler, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+/// `serve_reactor`, with the server for each `POST` chosen by the program's `mcpx.Servers`.
+pub fn mcpx.serve_reactor_for(r: mcpx.Reactor) needs { mcpx.Features, mcpx.Servers, mcpx.TokenVerifier, http.Exchange, http.WorkerHandler, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     let server = r.server
     let config = r.config
     let auth = r.auth
@@ -315,7 +315,7 @@ pub fn mcp.serve_reactor_for(r: mcp.Reactor) needs { mcp.Features, mcp.Servers, 
     let shard = r.shard
     let shards = r.shards
     let failure = r.failure
-    let total = mcp.pool_workers(config)
+    let total = mcpx.pool_workers(config)
     // The first shards take what doesn't divide evenly.
     let workers = total / shards + (if shard < total % shards { 1 } else { 0 })
     let max_conns = std.num.max(1, config.max_connections / shards)
@@ -327,7 +327,7 @@ pub fn mcp.serve_reactor_for(r: mcp.Reactor) needs { mcp.Features, mcp.Servers, 
     let pool = match move made {
         .Ok(p) => move p,
         .Err(e) => {
-            mcp.record_failure(failure, mcp.ServeError.Workers(e))
+            mcpx.record_failure(failure, mcpx.ServeError.Workers(e))
             return
         },
     }
@@ -347,8 +347,8 @@ pub fn mcp.serve_reactor_for(r: mcp.Reactor) needs { mcp.Features, mcp.Servers, 
             try {
                 http.serve_exchange_on(listener, options)?
             } catch {
-                std.sys.IoError { kind, path } => mcp.record_failure(failure, mcp.ServeError.Listener(std.sys.IoError { kind, path })),
-                e => mcp.record_failure(failure, mcp.ServeError.Routes(e)),
+                std.sys.IoError { kind, path } => mcpx.record_failure(failure, mcpx.ServeError.Listener(std.sys.IoError { kind, path })),
+                e => mcpx.record_failure(failure, mcpx.ServeError.Routes(e)),
             }
             let _ = std.os.into_raw(move listener)
         }
@@ -359,7 +359,7 @@ pub fn mcp.serve_reactor_for(r: mcp.Reactor) needs { mcp.Features, mcp.Servers, 
 
 /// The `ConnTable` key of connection `conn` on reactor `shard`. A reactor's connection ids
 /// are its own; a slot is below `2^24` (`max_connections` is), so the shard fits above it.
-priv fn mcp.conn_key(shard: u64, conn: http.ConnId) -> u64 {
+priv fn mcpx.conn_key(shard: u64, conn: http.ConnId) -> u64 {
     conn.raw() | (shard << 24)
 }
 
@@ -379,35 +379,35 @@ priv const RUN_GROUP: u64 = 64
 
 /// `n` stream runners, in groups of at most `RUN_GROUP`, each group a task of its own so that
 /// all of them run at once.
-priv fn mcp.stream_runners(jobs: std.sync.Channel<Job>, pushes: std.sync.Shared<std.sync.Mutex<PushTable>>, n: u64) needs { mcp.Features, std.tasks.Tasks } {
+priv fn mcpx.stream_runners(jobs: std.sync.Channel<Job>, pushes: std.sync.Shared<std.sync.Mutex<PushTable>>, n: u64) needs { mcpx.Features, std.tasks.Tasks } {
     if n == 0 { return }
     if n <= RUN_GROUP {
-        let _ = std.tasks.run_workers(n) { _ => mcp.stream_runner(jobs, pushes) }
+        let _ = std.tasks.run_workers(n) { _ => mcpx.stream_runner(jobs, pushes) }
         return
     }
     scope {
-        let rest = fork { mcp.stream_runners(jobs, pushes, n - RUN_GROUP) }
-        let _ = std.tasks.run_workers(RUN_GROUP) { _ => mcp.stream_runner(jobs, pushes) }
+        let rest = fork { mcpx.stream_runners(jobs, pushes, n - RUN_GROUP) }
+        let _ = std.tasks.run_workers(RUN_GROUP) { _ => mcpx.stream_runner(jobs, pushes) }
         std.tasks.Task.join_ok(move rest)
     }
 }
 
 /// `n` webhook delivery workers, in groups of at most `RUN_GROUP`.
-priv fn mcp.webhook_workers(n: u64) needs { mcp.Webhooks, std.sys.Clock, std.tasks.Tasks } {
+priv fn mcpx.webhook_workers(n: u64) needs { mcpx.Webhooks, std.sys.Clock, std.tasks.Tasks } {
     if n == 0 { return }
     if n <= RUN_GROUP {
-        let _ = std.tasks.run_workers(n) { _ => mcp.deliver_webhooks() }
+        let _ = std.tasks.run_workers(n) { _ => mcpx.deliver_webhooks() }
         return
     }
     scope {
-        let rest = fork { mcp.webhook_workers(n - RUN_GROUP) }
-        let _ = std.tasks.run_workers(RUN_GROUP) { _ => mcp.deliver_webhooks() }
+        let rest = fork { mcpx.webhook_workers(n - RUN_GROUP) }
+        let _ = std.tasks.run_workers(RUN_GROUP) { _ => mcpx.deliver_webhooks() }
         std.tasks.Task.join_ok(move rest)
     }
 }
 
 /// Runs jobs until `jobs` closes or the scope is cancelled.
-priv fn mcp.stream_runner(jobs: std.sync.Channel<Job>, pushes: std.sync.Shared<std.sync.Mutex<PushTable>>) needs { mcp.Features } {
+priv fn mcpx.stream_runner(jobs: std.sync.Channel<Job>, pushes: std.sync.Shared<std.sync.Mutex<PushTable>>) needs { mcpx.Features } {
     loop {
         if std.tasks.scope_cancelled() { return }
         let r = jobs.recv_timeout(250_000_000)
@@ -415,38 +415,38 @@ priv fn mcp.stream_runner(jobs: std.sync.Channel<Job>, pushes: std.sync.Shared<s
             if jobs.is_closed() { return }
             continue
         }
-        mcp.run_job(job, pushes)
+        mcpx.run_job(job, pushes)
     }
 }
 
-priv fn mcp.run_job(job: Job, pushes: std.sync.Shared<std.sync.Mutex<PushTable>>) needs { mcp.Features } {
+priv fn mcpx.run_job(job: Job, pushes: std.sync.Shared<std.sync.Mutex<PushTable>>) needs { mcpx.Features } {
     match job {
         .Legacy { server, session, stream, msg } => {
-            let reply = mcp.handle(server, session, stream, msg)
-            let _ = mcp.Sessions.emit(stream, reply)
-            mcp.Sessions.finish(stream)
-            mcp.Sessions.end_out(stream)
+            let reply = mcpx.handle(server, session, stream, msg)
+            let _ = mcpx.Sessions.emit(stream, reply)
+            mcpx.Sessions.finish(stream)
+            mcpx.Sessions.end_out(stream)
             // Gone mid-way: the messages wait for a resume, unless the handler detached.
-            if mcp.Sessions.peer_gone(stream) && !mcp.Sessions.backlog(stream, 0).known { mcp.Sessions.drop_stream(stream) }
+            if mcpx.Sessions.peer_gone(stream) && !mcpx.Sessions.backlog(stream, 0).known { mcpx.Sessions.drop_stream(stream) }
         },
         .Modern { server, stream, msg, meta, streaming } => {
-            let reply = mcp.handle_modern(server, stream, msg, meta)
+            let reply = mcpx.handle_modern(server, stream, msg, meta)
             if streaming {
-                if reply.status != 0 { let _ = mcp.Sessions.emit(stream, reply.body) }
-                mcp.Sessions.finish(stream)
-                mcp.Sessions.end_out(stream)
-                if mcp.Sessions.peer_gone(stream) { mcp.Sessions.drop_stream(stream) }
+                if reply.status != 0 { let _ = mcpx.Sessions.emit(stream, reply.body) }
+                mcpx.Sessions.finish(stream)
+                mcpx.Sessions.end_out(stream)
+                if mcpx.Sessions.peer_gone(stream) { mcpx.Sessions.drop_stream(stream) }
             } else {
                 // A task's early answer is kept. The handler may still need the stream till
                 // here (a task it started), and the worker till it has the answer.
-                mcp.Sessions.set_answer(stream, reply.status, reply.body)
-                mcp.Sessions.let_go(stream)
+                mcpx.Sessions.set_answer(stream, reply.status, reply.body)
+                mcpx.Sessions.let_go(stream)
             }
         },
         .Push { start, id, principal, stream } => {
-            let (state, first) = mcp.push_begin(start, id, principal)
-            if !mcp.push_send(stream, first) {
-                mcp.push_end(stream, "")
+            let (state, first) = mcpx.push_begin(start, id, principal)
+            if !mcpx.push_send(stream, first) {
+                mcpx.push_end(stream, "")
                 return
             }
             std.sync.Shared.with_mutex(pushes) { mut t => t.subs.insert(stream, PushEntry { state }) }
@@ -455,36 +455,36 @@ priv fn mcp.run_job(job: Job, pushes: std.sync.Shared<std.sync.Mutex<PushTable>>
             let found = std.sync.Shared.with_mutex(pushes) { mut t => t.subs.get_cloned(stream) }
             let .Some(entry) = found else { return }
             let state = entry.state
-            let step = mcp.push_step(mut state, std.sys.Clock.now())
-            let sent = mcp.push_send(stream, step.texts)
-            if sent && step.last.is_none() && !mcp.Sessions.peer_gone(stream) {
+            let step = mcpx.push_step(mut state, std.sys.Clock.now())
+            let sent = mcpx.push_send(stream, step.texts)
+            if sent && step.last.is_none() && !mcpx.Sessions.peer_gone(stream) {
                 std.sync.Shared.with_mutex(pushes) { mut t => t.subs.insert(stream, PushEntry { state }) }
                 return
             }
             std.sync.Shared.with_mutex(pushes) { mut t => let _ = t.subs.remove(stream) }
-            mcp.push_end(stream, if sent { step.last ?? "" } else { "" })
+            mcpx.push_end(stream, if sent { step.last ?? "" } else { "" })
         },
     }
 }
 
 /// Sends `texts` as SSE events on `stream`. Answers `false` once the client has gone.
-priv fn mcp.push_send(stream: u64, texts: Vec<str>) -> bool needs { mcp.Sessions } {
+priv fn mcpx.push_send(stream: u64, texts: Vec<str>) -> bool needs { mcpx.Sessions } {
     for t in texts {
-        if !mcp.Sessions.send_raw(stream, "data: ${t}\n\n") { return false }
+        if !mcpx.Sessions.send_raw(stream, "data: ${t}\n\n") { return false }
     }
     true
 }
 
 /// Ends the push stream `stream`, after `last` (the final response, or `""`).
-priv fn mcp.push_end(stream: u64, last: str) needs { mcp.Sessions } {
-    if !last.is_empty() { let _ = mcp.Sessions.send_raw(stream, "data: ${last}\n\n") }
-    mcp.Sessions.end_out(stream)
-    if mcp.Sessions.peer_gone(stream) { mcp.Sessions.drop_stream(stream) }
+priv fn mcpx.push_end(stream: u64, last: str) needs { mcpx.Sessions } {
+    if !last.is_empty() { let _ = mcpx.Sessions.send_raw(stream, "data: ${last}\n\n") }
+    mcpx.Sessions.end_out(stream)
+    if mcpx.Sessions.peer_gone(stream) { mcpx.Sessions.drop_stream(stream) }
 }
 
 /// Every `PUSH_TICK_MS`, hands the runners each push subscription with a step due, and ends
 /// those whose client went away. Stops when `jobs` closes or the scope is cancelled.
-priv fn mcp.push_clock(jobs: std.sync.Channel<Job>, pushes: std.sync.Shared<std.sync.Mutex<PushTable>>) needs { mcp.Sessions, std.sys.Clock } {
+priv fn mcpx.push_clock(jobs: std.sync.Channel<Job>, pushes: std.sync.Shared<std.sync.Mutex<PushTable>>) needs { mcpx.Sessions, std.sys.Clock } {
     loop {
         if std.tasks.scope_cancelled() || jobs.is_closed() { return }
         std.sys.Clock.sleep(std.time.millis(PUSH_TICK_MS))
@@ -497,14 +497,14 @@ priv fn mcp.push_clock(jobs: std.sync.Channel<Job>, pushes: std.sync.Shared<std.
             out
         }
         for stream in idle {
-            if mcp.Sessions.peer_gone(stream) {
+            if mcpx.Sessions.peer_gone(stream) {
                 std.sync.Shared.with_mutex(pushes) { mut t => let _ = t.subs.remove(stream) }
-                mcp.push_end(stream, "")
+                mcpx.push_end(stream, "")
                 continue
             }
             let due = std.sync.Shared.with_mutex(pushes) { mut t =>
                 let .Some(e) = t.subs.remove(stream) else { return false }
-                let due = !e.busy && mcp.push_due(e.state) <= now
+                let due = !e.busy && mcpx.push_due(e.state) <= now
                 if due { e.busy = true }
                 t.subs.insert(stream, e)
                 due
@@ -522,24 +522,24 @@ priv const MCP_METADATA_WELL_KNOWN: u32 = 0xFFFF_0001
 priv const MCP_ENDPOINTS: u32 = 0xFFFF_0002
 
 /// `config`'s endpoint paths and patterns.
-priv fn mcp.endpoint_paths(config: mcp.HttpConfig) -> Vec<str> {
+priv fn mcpx.endpoint_paths(config: mcpx.HttpConfig) -> Vec<str> {
     let out: Vec<str> = [config.path.clone()]
     for p in config.more_paths { out.push(p.clone()) }
     out
 }
 
 /// Whether `path` is one of `config`'s endpoints.
-priv fn mcp.is_endpoint(config: mcp.HttpConfig, path: str) -> bool {
-    if mcp.path_matches(config.path, path) { return true }
+priv fn mcpx.is_endpoint(config: mcpx.HttpConfig, path: str) -> bool {
+    if mcpx.path_matches(config.path, path) { return true }
     for p in config.more_paths {
-        if mcp.path_matches(p, path) { return true }
+        if mcpx.path_matches(p, path) { return true }
     }
     false
 }
 
 /// Whether `path` (raw) fits the pkg/http route pattern `pattern`: `{name}` stands for one
 /// segment that isn't empty, with text around it or not, and a last `*name` for the rest.
-pub fn mcp.path_matches(pattern: str, path: str) -> bool {
+pub fn mcpx.path_matches(pattern: str, path: str) -> bool {
     if pattern == path { return true }
     let want = pattern.split("/")
     let got = path.split("/")
@@ -561,27 +561,27 @@ pub fn mcp.path_matches(pattern: str, path: str) -> bool {
 
 /// MCP's routes, after the program's in `b`. A `GET` or `DELETE` the program has already is
 /// shared: its route serves both.
-priv fn mcp.add_routes(mut b: http.RouterBuilder, config: mcp.HttpConfig, auth: Option<mcp.AuthConfig>) fails { http.RouteConflict } {
+priv fn mcpx.add_routes(mut b: http.RouterBuilder, config: mcpx.HttpConfig, auth: Option<mcpx.AuthConfig>) fails { http.RouteConflict } {
     // Answered on the reactor, unless checking a token may block.
     let plan = if auth.is_some() { http.BodyPlan.Worker {} } else { http.BodyPlan.Buffer {} }
     let id = MCP_ENDPOINTS
-    for path in mcp.endpoint_paths(config) {
+    for path in mcpx.endpoint_paths(config) {
         b.add_with_plan(.Post, path, id, http.BodyPlan.Worker {})?
-        mcp.add_unless_taken(mut b, .Get, path, id + 1, plan)?
-        mcp.add_unless_taken(mut b, .Delete, path, id + 2, plan)?
+        mcpx.add_unless_taken(mut b, .Get, path, id + 1, plan)?
+        mcpx.add_unless_taken(mut b, .Delete, path, id + 2, plan)?
         id += 3
     }
     if auth is .Some(a) {
-        let own = path_of(mcp.resource_metadata_url(a.resource))
-        mcp.add_unless_taken(mut b, .Get, own, MCP_METADATA, http.BodyPlan.Buffer {})?
-        if own != WELL_KNOWN_METADATA { mcp.add_unless_taken(mut b, .Get, WELL_KNOWN_METADATA, MCP_METADATA_WELL_KNOWN, http.BodyPlan.Buffer {})? }
+        let own = path_of(mcpx.resource_metadata_url(a.resource))
+        mcpx.add_unless_taken(mut b, .Get, own, MCP_METADATA, http.BodyPlan.Buffer {})?
+        if own != WELL_KNOWN_METADATA { mcpx.add_unless_taken(mut b, .Get, WELL_KNOWN_METADATA, MCP_METADATA_WELL_KNOWN, http.BodyPlan.Buffer {})? }
     }
 }
 
 priv const WELL_KNOWN_METADATA: str = "/.well-known/oauth-protected-resource"
 
 /// Adds a route unless `b` has one for `method` and `path` already.
-priv fn mcp.add_unless_taken(mut b: http.RouterBuilder, method: http.Method, path: str, id: u32, plan: http.BodyPlan) fails { http.RouteConflict } {
+priv fn mcpx.add_unless_taken(mut b: http.RouterBuilder, method: http.Method, path: str, id: u32, plan: http.BodyPlan) fails { http.RouteConflict } {
     let probe = b.clone()
     probe.add_with_plan(method, path, id, plan)?
     let compiled = try probe.compile()
@@ -591,17 +591,17 @@ priv fn mcp.add_unless_taken(mut b: http.RouterBuilder, method: http.Method, pat
 
 /// Whether MCP answers `req`: on one of its routes, or on a route it shares with the program,
 /// one an MCP client sends.
-priv fn mcp.is_mcp_request(config: mcp.HttpConfig, req: http.Request) -> bool {
+priv fn mcpx.is_mcp_request(config: mcpx.HttpConfig, req: http.Request) -> bool {
     if req.route_id() >= MCP_ROUTE_BASE { return true }
     let rx = req.rx.view_of()
     let head = req.head()
-    let target = mcp.span_text(rx, head.target)
+    let target = mcpx.span_text(rx, head.target)
     let q = (try target.find("?")).ok() ?? target.len()
-    if !mcp.is_endpoint(config, target[0..q]) { return false }
-    let headers = mcp.header_lines(mcp.span_text(rx, head.headers))
+    if !mcpx.is_endpoint(config, target[0..q]) { return false }
+    let headers = mcpx.header_lines(mcpx.span_text(rx, head.headers))
     match head.method {
-        .Get => mcp.prefers_stream(mcp.header_in(headers, "accept"), config.on_tie),
-        .Delete => !mcp.header_in(headers, "mcp-session-id").is_empty(),
+        .Get => mcpx.prefers_stream(mcpx.header_in(headers, "accept"), config.on_tie),
+        .Delete => !mcpx.header_in(headers, "mcp-session-id").is_empty(),
         _ => false,
     }
 }
@@ -609,14 +609,14 @@ priv fn mcp.is_mcp_request(config: mcp.HttpConfig, req: http.Request) -> bool {
 /// Whether `accept` ranks `text/event-stream`, listed by name, at least as high as every other
 /// type it lists (`tie` settles equal ones). A wildcard doesn't ask for a stream: a browser's
 /// `*/*` isn't an MCP client's, which MUST list `text/event-stream`.
-pub fn mcp.prefers_stream(accept: str, tie: mcp.Tie) -> bool {
+pub fn mcpx.prefers_stream(accept: str, tie: mcpx.Tie) -> bool {
     let stream: u64 = 0
     let other: u64 = 0
     for part in accept.split(",") {
         let fields = part.split(";")
         let range = fields[0].trim().lower()
         if range.is_empty() { continue }
-        let q = mcp.quality(fields)
+        let q = mcpx.quality(fields)
         if range == "text/event-stream" { stream = std.num.max(stream, q) } else { other = std.num.max(other, q) }
     }
     if stream == 0 { return false }
@@ -625,7 +625,7 @@ pub fn mcp.prefers_stream(accept: str, tie: mcp.Tie) -> bool {
 
 /// The `q` of a media range's parameters, in thousandths (`1000` when absent; `0` when
 /// malformed, which excludes it).
-priv fn mcp.quality(fields: Vec<str>) -> u64 {
+priv fn mcpx.quality(fields: Vec<str>) -> u64 {
     for i in 1..fields.len() {
         let f = fields[i].trim()
         if !(f.starts_with("q=") || f.starts_with("Q=")) { continue }
@@ -648,45 +648,45 @@ priv fn mcp.quality(fields: Vec<str>) -> u64 {
 /// program's; its `GET` and `DELETE` are answered here (its `POST` goes to the workers), its
 /// streams are sent from their outboxes, and a connection's end is passed on to its stream.
 /// Everything else is the program's.
-priv layer McpExchange(server: mcp.Server, config: mcp.HttpConfig, auth: Option<mcp.AuthConfig>, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, shard: u64): http.Exchange needs { http.Exchange, mcp.Features, mcp.Servers, mcp.TokenVerifier, std.sys.Clock, std.sys.Random } {
+priv layer McpExchange(server: mcpx.Server, config: mcpx.HttpConfig, auth: Option<mcpx.AuthConfig>, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, shard: u64): http.Exchange needs { http.Exchange, mcpx.Features, mcpx.Servers, mcpx.TokenVerifier, std.sys.Clock, std.sys.Random } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         http.Exchange.routes(mut b)?
-        mcp.add_routes(mut b, config, auth)?
+        mcpx.add_routes(mut b, config, auth)?
     }
     fn handle(meta: http.RequestMeta, mut req: http.Request, body: http.CompletedBody) -> http.Outcome {
-        if !mcp.is_mcp_request(config, req) { return http.Exchange.handle(meta, mut req, body) }
-        let w = Wiring { server: server.clone(), config: config.clone(), auth: auth.clone(), conn: mcp.conn_key(shard, meta.conn_id) }
-        mcp.respond(w, jobs, table, mcp.request_of(req))
+        if !mcpx.is_mcp_request(config, req) { return http.Exchange.handle(meta, mut req, body) }
+        let w = Wiring { server: server.clone(), config: config.clone(), auth: auth.clone(), conn: mcpx.conn_key(shard, meta.conn_id) }
+        mcpx.respond(w, jobs, table, mcpx.request_of(req))
     }
     fn pull(meta: http.RequestMeta, flight: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
-        let key = mcp.conn_key(shard, meta.conn_id)
+        let key = mcpx.conn_key(shard, meta.conn_id)
         let ours = std.sync.Shared.with_mutex(table) { mut t => t.conns.contains(key) }
         if !ours { return http.Exchange.pull(meta, flight, mut out) }
-        let o = mcp.Sessions.take_out(flight.raw())
+        let o = mcpx.Sessions.take_out(flight.raw())
         out.push_str(o.text)
         if o.end { http.PullStep.Done } else if o.text.is_empty() { http.PullStep.Wait } else { http.PullStep.More }
     }
     fn on_close(meta: http.RequestMeta, reason: http.StreamCloseReason) {
         http.Exchange.on_close(meta, reason)
-        let key = mcp.conn_key(shard, meta.conn_id)
+        let key = mcpx.conn_key(shard, meta.conn_id)
         let found = std.sync.Shared.with_mutex(table) { mut t => t.conns.remove(key) }
         let .Some((stream, kind)) = found else { return }
         let normal = reason is .Closed | .Shutdown
         match kind {
             .Legacy => {
                 // Delivered whole: forget it. Cut short, or detached: it waits for a resume.
-                if normal && mcp.Sessions.backlog(stream, 0).done && !mcp.Sessions.is_detached(stream) { mcp.Sessions.drop_stream(stream) } else if !normal { mcp.Sessions.left(stream) }
+                if normal && mcpx.Sessions.backlog(stream, 0).done && !mcpx.Sessions.is_detached(stream) { mcpx.Sessions.drop_stream(stream) } else if !normal { mcpx.Sessions.left(stream) }
             },
             .Modern => {
-                if normal { mcp.Sessions.drop_stream(stream) } else { mcp.Sessions.left(stream) }
+                if normal { mcpx.Sessions.drop_stream(stream) } else { mcpx.Sessions.left(stream) }
             },
-            .Waiting => if !normal { mcp.Sessions.left(stream) },
+            .Waiting => if !normal { mcpx.Sessions.left(stream) },
             .Standalone => {
-                let session = mcp.Sessions.session_of(stream)
-                if !session.is_empty() && mcp.Sessions.standalone(session) == stream { mcp.Sessions.set_standalone(session, 0) }
-                mcp.Sessions.drop_stream(stream)
+                let session = mcpx.Sessions.session_of(stream)
+                if !session.is_empty() && mcpx.Sessions.standalone(session) == stream { mcpx.Sessions.set_standalone(session, 0) }
+                mcpx.Sessions.drop_stream(stream)
             },
-            .Listen => mcp.Sessions.drop_stream(stream),
+            .Listen => mcpx.Sessions.drop_stream(stream),
         }
     }
     ..
@@ -709,30 +709,30 @@ priv struct HttpRequest {
     headers: Vec<(str, str)>
 }
 
-priv fn mcp.request_of(req: http.Request) -> HttpRequest {
+priv fn mcpx.request_of(req: http.Request) -> HttpRequest {
     let rx = req.rx.view_of()
     let head = req.head()
-    let headers = mcp.header_lines(mcp.span_text(rx, head.headers))
-    let target = mcp.span_text(rx, head.target)
+    let headers = mcpx.header_lines(mcpx.span_text(rx, head.headers))
+    let target = mcpx.span_text(rx, head.target)
     let q = (try target.find("?")).ok() ?? target.len()
     HttpRequest {
         method: head.method,
         path: target[0..q].clone(),
         query: if q < target.len() { target[q + 1..target.len()].clone() } else { "" },
-        host: mcp.header_in(headers, "host"),
-        origin: mcp.header_in(headers, "origin"),
-        accept: mcp.header_in(headers, "accept"),
-        content_type: mcp.header_in(headers, "content-type"),
-        session: mcp.header_in(headers, "mcp-session-id"),
-        protocol: mcp.header_in(headers, "mcp-protocol-version"),
-        last_event_id: mcp.header_in(headers, "last-event-id"),
+        host: mcpx.header_in(headers, "host"),
+        origin: mcpx.header_in(headers, "origin"),
+        accept: mcpx.header_in(headers, "accept"),
+        content_type: mcpx.header_in(headers, "content-type"),
+        session: mcpx.header_in(headers, "mcp-session-id"),
+        protocol: mcpx.header_in(headers, "mcp-protocol-version"),
+        last_event_id: mcpx.header_in(headers, "last-event-id"),
         body: std.text.from_utf8_lossy(req.body_bytes()),
         headers,
     }
 }
 
 /// The value of header `name` (lower case) in `headers`, or `""`.
-priv fn mcp.header_in(headers: Vec<(str, str)>, name: str) -> str {
+priv fn mcpx.header_in(headers: Vec<(str, str)>, name: str) -> str {
     for (n, v) in headers {
         if n == name { return v.clone() }
     }
@@ -740,7 +740,7 @@ priv fn mcp.header_in(headers: Vec<(str, str)>, name: str) -> str {
 }
 
 /// The header lines of a head, as `(lower-case name, trimmed value)`.
-priv fn mcp.header_lines(block: str) -> Vec<(str, str)> {
+priv fn mcpx.header_lines(block: str) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for line in block.split("\r\n") {
         let colon = (try line.find(":")).ok() ?? continue
@@ -750,34 +750,34 @@ priv fn mcp.header_lines(block: str) -> Vec<(str, str)> {
 }
 
 /// The value of header `name` (lower case), or `None`.
-priv fn mcp.header_of(req: HttpRequest, name: str) -> Option<str> {
+priv fn mcpx.header_of(req: HttpRequest, name: str) -> Option<str> {
     for (n, v) in req.headers {
         if n == name { return .Some(v.clone()) }
     }
     .None
 }
 
-priv fn mcp.span_text(rx: [u8], s: std.bytes.Span) -> str {
+priv fn mcpx.span_text(rx: [u8], s: std.bytes.Span) -> str {
     let off = s.off.to_u64()
     std.text.from_utf8_lossy(rx[off..off + s.len.to_u64()])
 }
 
 /// A complete response. `content_type` of `""` sends no `Content-Type`.
-priv fn mcp.respond_with(status: u16, content_type: str, body: str, headers: str) -> http.Outcome {
+priv fn mcpx.respond_with(status: u16, content_type: str, body: str, headers: str) -> http.Outcome {
     http.Outcome.Reply(http.Response { status, content_type: content_type.clone(), headers: headers.clone(), body: http.Body.Text(body.clone()) })
 }
 
-priv fn mcp.respond_plain(status: u16, text: str, headers: str) -> http.Outcome {
-    mcp.respond_with(status, if text.is_empty() { "" } else { "text/plain; charset=utf-8" }, text, headers)
+priv fn mcpx.respond_plain(status: u16, text: str, headers: str) -> http.Outcome {
+    mcpx.respond_with(status, if text.is_empty() { "" } else { "text/plain; charset=utf-8" }, text, headers)
 }
 
 /// An HTTP error whose body is a JSON-RPC error response without an id.
-priv fn mcp.respond_rpc_error(status: u16, e: mcp.RpcError, headers: str) -> http.Outcome {
-    mcp.respond_with(status, "application/json", mcp.error_response("null", e), headers)
+priv fn mcpx.respond_rpc_error(status: u16, e: jsonrpc.RpcError, headers: str) -> http.Outcome {
+    mcpx.respond_with(status, "application/json", mcpx.error_response("null", e), headers)
 }
 
 /// An SSE response sent from `stream`'s outbox.
-priv fn mcp.respond_stream(stream: u64) -> http.Outcome {
+priv fn mcpx.respond_stream(stream: u64) -> http.Outcome {
     let head = http.ResponseHead.ok()
     head = (try head.clone().with_header("Content-Type", "text/event-stream")).ok() ?? head
     head = (try head.clone().with_header("Cache-Control", "no-cache")).ok() ?? head
@@ -787,171 +787,171 @@ priv fn mcp.respond_stream(stream: u64) -> http.Outcome {
 
 /// The worker pool's side, wrapping the program's `http.WorkerHandler`: MCP's requests, and
 /// the program's `BodyPlan.Worker` routes.
-priv layer McpWorker(server: mcp.Server, config: mcp.HttpConfig, auth: Option<mcp.AuthConfig>, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, shard: u64): http.WorkerHandler needs { http.WorkerHandler, mcp.Features, mcp.Servers, mcp.TokenVerifier, std.sys.Clock, std.sys.Random } {
+priv layer McpWorker(server: mcpx.Server, config: mcpx.HttpConfig, auth: Option<mcpx.AuthConfig>, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, shard: u64): http.WorkerHandler needs { http.WorkerHandler, mcpx.Features, mcpx.Servers, mcpx.TokenVerifier, std.sys.Clock, std.sys.Random } {
     fn handle(meta: http.RequestMeta, mut req: http.Request, body: http.CompletedBody) -> http.Outcome {
-        if !mcp.is_mcp_request(config, req) { return http.WorkerHandler.handle(meta, mut req, body) }
-        let r = mcp.request_of(req)
-        let w = Wiring { server: server.clone(), config: config.clone(), auth: auth.clone(), conn: mcp.conn_key(shard, meta.conn_id) }
-        mcp.respond(w, jobs, table, r)
+        if !mcpx.is_mcp_request(config, req) { return http.WorkerHandler.handle(meta, mut req, body) }
+        let r = mcpx.request_of(req)
+        let w = Wiring { server: server.clone(), config: config.clone(), auth: auth.clone(), conn: mcpx.conn_key(shard, meta.conn_id) }
+        mcpx.respond(w, jobs, table, r)
     }
 }
 
 /// What a worker serves a request with.
 priv struct Wiring {
-    server: mcp.Server
-    config: mcp.HttpConfig
-    auth: Option<mcp.AuthConfig>
+    server: mcpx.Server
+    config: mcpx.HttpConfig
+    auth: Option<mcpx.AuthConfig>
     /// The connection's id, for `ConnTable`.
     conn: u64
 }
 
 /// Records what the connection's exchange is.
-priv fn mcp.track(table: std.sync.Shared<std.sync.Mutex<ConnTable>>, conn: u64, stream: u64, kind: ConnKind) {
+priv fn mcpx.track(table: std.sync.Shared<std.sync.Mutex<ConnTable>>, conn: u64, stream: u64, kind: ConnKind) {
     std.sync.Shared.with_mutex(table) { mut t => t.conns.insert(conn, (stream, kind)) }
 }
 
-priv fn mcp.untrack(table: std.sync.Shared<std.sync.Mutex<ConnTable>>, conn: u64) {
+priv fn mcpx.untrack(table: std.sync.Shared<std.sync.Mutex<ConnTable>>, conn: u64) {
     std.sync.Shared.with_mutex(table) { mut t => let _ = t.conns.remove(conn) }
 }
 
 /// Answers `req`.
-priv fn mcp.respond(w: Wiring, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, req: HttpRequest) -> http.Outcome needs { mcp.Features, mcp.Servers, mcp.TokenVerifier } {
+priv fn mcpx.respond(w: Wiring, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, req: HttpRequest) -> http.Outcome needs { mcpx.Features, mcpx.Servers, mcpx.TokenVerifier } {
     let config = w.config
     if w.auth is .Some(a) && req.method is .Get | .Head && is_metadata_path(a, req.path) {
-        return mcp.respond_with(200, "application/json", mcp.resource_metadata(a), "Access-Control-Allow-Origin: *\r\n")
+        return mcpx.respond_with(200, "application/json", mcpx.resource_metadata(a), "Access-Control-Allow-Origin: *\r\n")
     }
-    if !mcp.is_endpoint(config, req.path) { return mcp.respond_plain(404, "not found", "") }
-    if !mcp.host_allowed(config, mcp.host_of_authority(req.host)) {
-        return mcp.respond_rpc_error(403, mcp.RpcError { code: mcp.INVALID_REQUEST, message: "Host not allowed" }, "")
+    if !mcpx.is_endpoint(config, req.path) { return mcpx.respond_plain(404, "not found", "") }
+    if !mcpx.host_allowed(config, mcpx.host_of_authority(req.host)) {
+        return mcpx.respond_rpc_error(403, jsonrpc.RpcError.invalid_request_msg("Host not allowed"), "")
     }
-    if !req.origin.is_empty() && !mcp.host_allowed(config, mcp.host_of_origin(req.origin)) {
-        return mcp.respond_rpc_error(403, mcp.RpcError { code: mcp.INVALID_REQUEST, message: "Origin not allowed" }, "")
+    if !req.origin.is_empty() && !mcpx.host_allowed(config, mcpx.host_of_origin(req.origin)) {
+        return mcpx.respond_rpc_error(403, jsonrpc.RpcError.invalid_request_msg("Origin not allowed"), "")
     }
-    if !(req.method is .Post) && !req.protocol.is_empty() && !mcp.supports_version(req.protocol) {
-        return mcp.respond_rpc_error(400, mcp.RpcError { code: mcp.INVALID_REQUEST, message: "unsupported MCP-Protocol-Version: ${req.protocol}" }, "")
+    if !(req.method is .Post) && !req.protocol.is_empty() && !mcpx.supports_version(req.protocol) {
+        return mcpx.respond_rpc_error(400, jsonrpc.RpcError.invalid_request_msg("unsupported MCP-Protocol-Version: ${req.protocol}"), "")
     }
     let principal = match w.auth {
         .Some(a) => {
-            let checked = try mcp.authorize(a, mcp.header_of(req, "authorization") ?? "")
+            let checked = try mcpx.authorize(a, mcpx.header_of(req, "authorization") ?? "")
             match checked {
                 .Ok(p) => std.json.encode(p),
                 .Err(e) => {
-                    let status = mcp.auth_status(e)
-                    let code = if status == 403 { mcp.FORBIDDEN } else { mcp.UNAUTHORIZED }
-                    return mcp.respond_rpc_error(status, mcp.RpcError { code, message: std.text.show(e) }, "WWW-Authenticate: ${mcp.auth_challenge(a, e)}\r\n")
+                    let status = mcpx.auth_status(e)
+                    let code = if status == 403 { mcpx.FORBIDDEN } else { mcpx.UNAUTHORIZED }
+                    return mcpx.respond_rpc_error(status, jsonrpc.RpcError { code, message: std.text.show(e) }, "WWW-Authenticate: ${mcpx.auth_challenge(a, e)}\r\n")
                 },
             }
         },
         .None => "",
     }
     // A session belongs to the principal that created it.
-    if !principal.is_empty() && !req.session.is_empty() && !same_principal(mcp.Sessions.principal(req.session, 0), principal) {
-        return mcp.respond_rpc_error(403, mcp.RpcError { code: mcp.FORBIDDEN, message: "the session belongs to another principal" }, "")
+    if !principal.is_empty() && !req.session.is_empty() && !same_principal(mcpx.Sessions.principal(req.session, 0), principal) {
+        return mcpx.respond_rpc_error(403, jsonrpc.RpcError { code: mcpx.FORBIDDEN, message: "the session belongs to another principal" }, "")
     }
     match req.method {
-        .Post => mcp.respond_post(w, jobs, table, req, principal),
-        .Get => mcp.respond_get(w, table, req),
+        .Post => mcpx.respond_post(w, jobs, table, req, principal),
+        .Get => mcpx.respond_get(w, table, req),
         .Delete => {
             if req.session.is_empty() {
-                mcp.respond_plain(400, "MCP-Session-Id required", "")
-            } else if mcp.Sessions.close(req.session) {
-                mcp.respond_plain(200, "", "")
+                mcpx.respond_plain(400, "MCP-Session-Id required", "")
+            } else if mcpx.Sessions.close(req.session) {
+                mcpx.respond_plain(200, "", "")
             } else {
-                mcp.respond_plain(404, "unknown session", "")
+                mcpx.respond_plain(404, "unknown session", "")
             }
         },
-        _ => mcp.respond_plain(405, "method not allowed", "Allow: GET, POST, DELETE\r\n"),
+        _ => mcpx.respond_plain(405, "method not allowed", "Allow: GET, POST, DELETE\r\n"),
     }
 }
 
-priv fn mcp.respond_post(w: Wiring, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, req: HttpRequest, principal: str) -> http.Outcome needs { mcp.Features, mcp.Servers } {
+priv fn mcpx.respond_post(w: Wiring, jobs: std.sync.Sink<Job>, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, req: HttpRequest, principal: str) -> http.Outcome needs { mcpx.Features, mcpx.Servers } {
     let config = w.config
     if !(req.accept.contains("application/json") && req.accept.contains("text/event-stream")) && !req.accept.contains("*/*") {
-        return mcp.respond_rpc_error(406, mcp.RpcError { code: mcp.INVALID_REQUEST, message: "Accept must list application/json and text/event-stream" }, "")
+        return mcpx.respond_rpc_error(406, jsonrpc.RpcError.invalid_request_msg("Accept must list application/json and text/event-stream"), "")
     }
     if !req.content_type.starts_with("application/json") {
-        return mcp.respond_rpc_error(415, mcp.RpcError { code: mcp.INVALID_REQUEST, message: "Content-Type must be application/json" }, "")
+        return mcpx.respond_rpc_error(415, jsonrpc.RpcError.invalid_request_msg("Content-Type must be application/json"), "")
     }
-    let msg = mcp.parse(req.body) catch {
-        e => return mcp.respond_rpc_error(400, e, ""),
+    let msg = mcpx.parse(req.body) catch {
+        e => return mcpx.respond_rpc_error(400, e, ""),
     }
-    let found = try mcp.Servers.server(w.server, mcp.ServerRequest { path: req.path.clone(), query: req.query.clone(), headers: req.headers.clone() })
+    let found = try mcpx.Servers.server(w.server, mcpx.ServerRequest { path: req.path.clone(), query: req.query.clone(), headers: req.headers.clone() })
     let server = match found {
         .Ok(s) => s,
-        .Err(e) => return mcp.respond_with(e.status, "application/json", mcp.error_response(if msg.id.is_empty() { "null" } else { msg.id.clone() }, mcp.RpcError { code: mcp.INVALID_REQUEST, message: e.message.clone() }), e.headers),
+        .Err(e) => return mcpx.respond_with(e.status, "application/json", mcpx.error_response(if msg.id.is_empty() { "null" } else { msg.id.clone() }, jsonrpc.RpcError { code: jsonrpc.ERR_INVALID_REQUEST, message: e.message.clone() }), e.headers),
     }
-    if mcp.is_modern(msg, req.protocol) { return respond_modern(server, w.conn, jobs, table, req, msg, principal) }
-    if !req.protocol.is_empty() && !mcp.supports_version(req.protocol) {
-        return mcp.respond_rpc_error(400, mcp.RpcError { code: mcp.INVALID_REQUEST, message: "unsupported MCP-Protocol-Version: ${req.protocol}" }, "")
+    if mcpx.is_modern(msg, req.protocol) { return respond_modern(server, w.conn, jobs, table, req, msg, principal) }
+    if !req.protocol.is_empty() && !mcpx.supports_version(req.protocol) {
+        return mcpx.respond_rpc_error(400, jsonrpc.RpcError.invalid_request_msg("unsupported MCP-Protocol-Version: ${req.protocol}"), "")
     }
     if msg.kind is .Request && msg.method == "initialize" {
-        let session = mcp.new_session_id()
-        mcp.Sessions.open(session)
-        if !principal.is_empty() { mcp.Sessions.set_principal(session, 0, principal) }
-        mcp.Sessions.set_agent(session, "", mcp.header_of(req, "user-agent") ?? "")
-        let reply = mcp.handle(server, session, 0, msg)
-        return mcp.respond_with(200, "application/json", reply, "Mcp-Session-Id: ${session}\r\n")
+        let session = mcpx.new_session_id()
+        mcpx.Sessions.open(session)
+        if !principal.is_empty() { mcpx.Sessions.set_principal(session, 0, principal) }
+        mcpx.Sessions.set_agent(session, "", mcpx.header_of(req, "user-agent") ?? "")
+        let reply = mcpx.handle(server, session, 0, msg)
+        return mcpx.respond_with(200, "application/json", reply, "Mcp-Session-Id: ${session}\r\n")
     }
     if req.session.is_empty() {
-        return mcp.respond_rpc_error(400, mcp.RpcError { code: mcp.INVALID_REQUEST, message: "MCP-Session-Id required" }, "")
+        return mcpx.respond_rpc_error(400, jsonrpc.RpcError.invalid_request_msg("MCP-Session-Id required"), "")
     }
-    if !mcp.Sessions.exists(req.session) {
-        return mcp.respond_rpc_error(404, mcp.RpcError { code: mcp.INVALID_REQUEST, message: "unknown session" }, "")
+    if !mcpx.Sessions.exists(req.session) {
+        return mcpx.respond_rpc_error(404, jsonrpc.RpcError.invalid_request_msg("unknown session"), "")
     }
     if !(msg.kind is .Request) {
-        let _ = mcp.handle(server, req.session, 0, msg)
-        return mcp.respond_with(202, "", "", "")
+        let _ = mcpx.handle(server, req.session, 0, msg)
+        return mcpx.respond_with(202, "", "", "")
     }
-    if !mcp.streams_messages(msg.method) {
-        let reply = mcp.handle(server, req.session, 0, msg)
-        return mcp.respond_with(200, "application/json", reply, "")
+    if !mcpx.streams_messages(msg.method) {
+        let reply = mcpx.handle(server, req.session, 0, msg)
+        return mcpx.respond_with(200, "application/json", reply, "")
     }
     // An SSE stream: prime it, and let a runner run the handler, which sends what it needs to,
     // then the response.
-    let stream = mcp.Sessions.open_stream(req.session, .Sse)
-    let _ = mcp.Sessions.send_raw(stream, "id: ${mcp.event_id(stream, 0)}\nretry: ${config.retry_ms}\ndata: \n\n")
-    mcp.track(table, w.conn, stream, .Legacy)
+    let stream = mcpx.Sessions.open_stream(req.session, .Sse)
+    let _ = mcpx.Sessions.send_raw(stream, "id: ${mcpx.event_id(stream, 0)}\nretry: ${config.retry_ms}\ndata: \n\n")
+    mcpx.track(table, w.conn, stream, .Legacy)
     let _ = jobs.send(Job.Legacy { server: server.clone(), session: req.session.clone(), stream, msg: msg.clone() })
-    mcp.respond_stream(stream)
+    mcpx.respond_stream(stream)
 }
 
 /// Whether a request's handler may send the client messages before its response.
-priv fn mcp.streams_messages(method: str) -> bool {
+priv fn mcpx.streams_messages(method: str) -> bool {
     method == "tools/call" || method == "prompts/get" || method == "resources/read"
 }
 
-priv fn mcp.respond_get(w: Wiring, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, req: HttpRequest) -> http.Outcome needs { mcp.Sessions } {
+priv fn mcpx.respond_get(w: Wiring, table: std.sync.Shared<std.sync.Mutex<ConnTable>>, req: HttpRequest) -> http.Outcome needs { mcpx.Sessions } {
     if !req.accept.contains("text/event-stream") {
-        return mcp.respond_plain(406, "Accept must list text/event-stream", "")
+        return mcpx.respond_plain(406, "Accept must list text/event-stream", "")
     }
     if req.session.is_empty() {
-        return mcp.respond_plain(400, "MCP-Session-Id required", "")
+        return mcpx.respond_plain(400, "MCP-Session-Id required", "")
     }
-    if !mcp.Sessions.exists(req.session) {
-        return mcp.respond_plain(404, "unknown session", "")
+    if !mcpx.Sessions.exists(req.session) {
+        return mcpx.respond_plain(404, "unknown session", "")
     }
     if !req.last_event_id.is_empty() {
         // Replays a stream from `Last-Event-ID`, then follows it until it finishes.
-        let .Some((stream, seq)) = mcp.parse_event_id(req.last_event_id) else {
-            return mcp.respond_plain(400, "malformed Last-Event-ID", "")
+        let .Some((stream, seq)) = mcpx.parse_event_id(req.last_event_id) else {
+            return mcpx.respond_plain(400, "malformed Last-Event-ID", "")
         }
-        if !mcp.Sessions.backlog(stream, seq).known || mcp.Sessions.session_of(stream) != req.session {
-            return mcp.respond_plain(404, "unknown stream", "")
+        if !mcpx.Sessions.backlog(stream, seq).known || mcpx.Sessions.session_of(stream) != req.session {
+            return mcpx.respond_plain(404, "unknown stream", "")
         }
-        let _ = mcp.Sessions.resume(stream, seq)
-        mcp.track(table, w.conn, stream, .Legacy)
-        return mcp.respond_stream(stream)
+        let _ = mcpx.Sessions.resume(stream, seq)
+        mcpx.track(table, w.conn, stream, .Legacy)
+        return mcpx.respond_stream(stream)
     }
-    let stream = mcp.Sessions.open_stream(req.session, .Sse)
-    mcp.Sessions.set_standalone(req.session, stream)
-    let _ = mcp.Sessions.send_raw(stream, "id: ${mcp.event_id(stream, 0)}\nretry: ${w.config.retry_ms}\ndata: \n\n")
-    mcp.Sessions.set_ping(stream, ": ping\n\n", 15_000)
-    mcp.track(table, w.conn, stream, .Standalone)
-    mcp.respond_stream(stream)
+    let stream = mcpx.Sessions.open_stream(req.session, .Sse)
+    mcpx.Sessions.set_standalone(req.session, stream)
+    let _ = mcpx.Sessions.send_raw(stream, "id: ${mcpx.event_id(stream, 0)}\nretry: ${w.config.retry_ms}\ndata: \n\n")
+    mcpx.Sessions.set_ping(stream, ": ping\n\n", 15_000)
+    mcpx.track(table, w.conn, stream, .Standalone)
+    mcpx.respond_stream(stream)
 }
 
 /// `host` (from `Host` or an origin, without port) is one the config allows.
-priv fn mcp.host_allowed(config: mcp.HttpConfig, host: str) -> bool {
+priv fn mcpx.host_allowed(config: mcpx.HttpConfig, host: str) -> bool {
     if config.allowed_hosts.is_empty() {
         return host == "localhost" || host == "127.0.0.1" || host == "[::1]"
     }
@@ -959,7 +959,7 @@ priv fn mcp.host_allowed(config: mcp.HttpConfig, host: str) -> bool {
 }
 
 /// The host part of a `Host` header value: `example.com:8080` → `example.com`, `[::1]:80` → `[::1]`.
-pub fn mcp.host_of_authority(authority: str) -> str {
+pub fn mcpx.host_of_authority(authority: str) -> str {
     if authority.starts_with("[") {
         let close = (try authority.find("]")).ok() ?? return authority.clone()
         return authority[0..close + 1].clone()
@@ -969,7 +969,7 @@ pub fn mcp.host_of_authority(authority: str) -> str {
 }
 
 /// The host part of an `Origin` header value: `http://localhost:3000` → `localhost`.
-pub fn mcp.host_of_origin(origin: str) -> str {
+pub fn mcpx.host_of_origin(origin: str) -> str {
     let scheme_end = try origin.find("://")
     let start = match scheme_end {
         .Ok(at) => at + 3,
@@ -977,16 +977,16 @@ pub fn mcp.host_of_origin(origin: str) -> str {
     }
     let rest = origin[start..origin.len()]
     let slash = (try rest.find("/")).ok() ?? rest.len()
-    mcp.host_of_authority(rest[0..slash].clone())
+    mcpx.host_of_authority(rest[0..slash].clone())
 }
 
 /// A new session id: 128 random bits as hex.
-priv fn mcp.new_session_id() -> str needs { std.sys.Random } {
+priv fn mcpx.new_session_id() -> str needs { std.sys.Random } {
     let bytes = std.sys.Random.bytes(16) ?? [0u8; 16].to_vec()
     std.enc.hex_str_in(bytes.view_of(), .Lower)
 }
 
-priv fn mcp.reason(status: u16) -> str {
+priv fn mcpx.reason(status: u16) -> str {
     match status {
         200 => "OK",
         202 => "Accepted",
@@ -1006,7 +1006,7 @@ priv fn mcp.reason(status: u16) -> str {
 }
 
 /// The method's name on the wire.
-priv fn mcp.method_name(m: http.Method) -> str {
+priv fn mcpx.method_name(m: http.Method) -> str {
     match m {
         .Get => "GET",
         .Post => "POST",

@@ -1,10 +1,10 @@
 /// Which clients the Events extension is served for. No client known (December 2026) follows
-/// SEP-3415 in full, so `mcp.Server.events_compatibility = .KnownClients` adds the workarounds
+/// SEP-3415 in full, so `mcpx.Server.events_compatibility = .KnownClients` adds the workarounds
 /// they need. Each names the client it's for, to be dropped once that client is fixed.
-namespace mcp
+namespace mcpx
 
 @derive(Copy, Eq, std.Show)
-pub enum mcp.EventsCompatibility {
+pub enum mcpx.EventsCompatibility {
     /// SEP-3415 for every client: the default.
     Spec
     /// The workarounds the known clients need, on top of the spec:
@@ -25,10 +25,10 @@ pub enum mcp.EventsCompatibility {
 }
 
 /// ChatGPT's code for `CallbackEndpointError`, from the draft it implements.
-pub const mcp.CHATGPT_CALLBACK_ENDPOINT_ERROR: i64 = -32015
+pub const mcpx.CHATGPT_CALLBACK_ENDPOINT_ERROR: i32 = -32015
 
 /// Who a request comes from, as far as the Events workarounds care.
-pub struct mcp.EventsClient {
+pub struct mcpx.EventsClient {
     /// `clientInfo.name`.
     pub name: str = ""
     /// The HTTP `User-Agent`.
@@ -40,38 +40,38 @@ pub struct mcp.EventsClient {
 }
 
 /// The client of a request whose capabilities are `capabilities` (JSON text).
-pub fn mcp.events_client(capabilities: str, name: str, user_agent: str, modern: bool) -> mcp.EventsClient {
+pub fn mcpx.events_client(capabilities: str, name: str, user_agent: str, modern: bool) -> mcpx.EventsClient {
     let caps = std.json.Value.parse(capabilities) ?? std.json.Value.Null
-    let declares = (caps.get_view("extensions") ?? std.json.Value.Null).get_view(mcp.EVENTS_EXTENSION).is_some()
-    mcp.EventsClient { name: name.clone(), user_agent: user_agent.clone(), declares, modern }
+    let declares = (caps.get_view("extensions") ?? std.json.Value.Null).get_view(mcpx.EVENTS_EXTENSION).is_some()
+    mcpx.EventsClient { name: name.clone(), user_agent: user_agent.clone(), declares, modern }
 }
 
 /// Whether the client gets ChatGPT's dialect.
-pub fn mcp.chatgpt_dialect(server: mcp.Server, c: mcp.EventsClient) -> bool {
+pub fn mcpx.chatgpt_dialect(server: mcpx.Server, c: mcpx.EventsClient) -> bool {
     if server.events_compatibility is .Spec || c.declares { return false }
     c.name.lower() == "openai-mcp" || c.user_agent.lower().starts_with("openai-mcp")
 }
 
 /// Whether the client's webhook deliveries carry the event's `eventId` as their `webhook-id`.
-pub fn mcp.webhook_event_ids(server: mcp.Server, c: mcp.EventsClient) -> bool {
+pub fn mcpx.webhook_event_ids(server: mcpx.Server, c: mcpx.EventsClient) -> bool {
     if server.events_compatibility is .Spec { return false }
     !c.declares || c.name.lower() == "tanstack-ai-mcp"
 }
 
 /// Whether `capabilities.events` goes next to the extension for the client.
-pub fn mcp.top_level_events(server: mcp.Server, c: mcp.EventsClient) -> bool {
+pub fn mcpx.top_level_events(server: mcpx.Server, c: mcpx.EventsClient) -> bool {
     if server.events_compatibility is .Spec { return false }
-    c.modern || mcp.chatgpt_dialect(server, c)
+    c.modern || mcpx.chatgpt_dialect(server, c)
 }
 
 /// Whether the client is offered the Events extension: on 2026-07-28, and to ChatGPT's dialect
 /// on 2025 sessions.
-pub fn mcp.offers_events(server: mcp.Server, c: mcp.EventsClient) -> bool {
-    c.modern || mcp.chatgpt_dialect(server, c)
+pub fn mcpx.offers_events(server: mcpx.Server, c: mcpx.EventsClient) -> bool {
+    c.modern || mcpx.chatgpt_dialect(server, c)
 }
 
 /// Whether `id` may be a `webhook-id`: 1 to 200 ASCII letters, digits, `_` and `-`.
-pub fn mcp.header_safe_id(id: str) -> bool {
+pub fn mcpx.header_safe_id(id: str) -> bool {
     if id.is_empty() || id.len() > 200 { return false }
     for i in 0..id.len() {
         let b = id.byte(i)

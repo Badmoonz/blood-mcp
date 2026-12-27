@@ -8,6 +8,20 @@ and Streamable HTTP, the Tasks, Skills and MCP Apps extensions, and authorizatio
 
 > Blood is pre-alpha, and so is this library.
 
+Blood ships the core of an MCP server for one client, `pkg/mcp`. This package, `mcpx`, adds
+what that leaves out, on top of it and of `pkg/jsonrpc`:
+
+- Streamable HTTP, sessions, and many clients at once.
+- Tools, resources and prompts as layers, and `@derive(mcpx.ToolService)`.
+- Asking the client for input, on both revisions; subscriptions; completions.
+- Authorization, a client, and the Tasks, Skills, MCP Apps and Events extensions.
+
+A name that starts with `mcp.` or `jsonrpc.` is Blood's: `mcp.Implementation`, `mcp.Prompt`,
+`mcp.Resource.Template`, `mcp.Tool.Annotations`, `mcp.LogLevel`, `mcp.Version` and
+`jsonrpc.RpcError`. A server that only needs tools over stdio for one client can use
+`pkg/mcp` alone. The types with a `_meta` (`mcpx.Tool`, `mcpx.Resource`, results and their
+contents) are this package's, because the extensions put their data there.
+
 One server answers both revisions on the same endpoint, and the client negotiates whichever
 the server speaks. What the official conformance kit (`@modelcontextprotocol/conformance`)
 says, with no expected failures:
@@ -31,35 +45,35 @@ inside `blood test`; see [Testing](#testing).
 
 ## A server
 
-A server is a set of layers: one each for `mcp.Tools`, `mcp.Resources`, `mcp.Prompts` and
-`mcp.Completions`, plus `mcp.Sessions.Memory` for session state. A feature you don't offer
+A server is a set of layers: one each for `mcpx.Tools`, `mcpx.Resources`, `mcpx.Prompts` and
+`mcpx.Completions`, plus `mcpx.Sessions.Memory` for session state. A feature you don't offer
 gets its `.None` layer. The server advertises a capability when its list isn't empty.
 
-The easiest way to get the `mcp.Tools` layer is to derive it from a service:
+The easiest way to get the `mcpx.Tools` layer is to derive it from a service:
 
 ```blood
-@derive(mcp.ToolService)
+@derive(mcpx.ToolService)
 pub shareable service readme.Greeter {
     /// Says hello.
-    fn greet(name: str, excited: Option<bool>) -> str fails { mcp.ToolError };
+    fn greet(name: str, excited: Option<bool>) -> str fails { mcpx.ToolError };
 }
 
 pub layer readme.Greeter.Live: readme.Greeter {
-    fn greet(name: str, excited: Option<bool>) -> str fails { mcp.ToolError } {
-        if name.is_empty() { fail mcp.ToolError { message: "name is empty" } }
+    fn greet(name: str, excited: Option<bool>) -> str fails { mcpx.ToolError } {
+        if name.is_empty() { fail mcpx.ToolError { message: "name is empty" } }
         if excited ?? false { "Hello, ${name}!" } else { "Hello, ${name}." }
     }
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, readme.Greeter.Live, readme.Greeter.Tools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
-        mcp.serve_stdio(mcp.Server { info: mcp.Implementation { name: "greeter", version: "1.0.0" } }, 4)
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, readme.Greeter.Live, readme.Greeter.Tools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
+        mcpx.serve_stdio(mcpx.Server { info: mcp.Implementation { name: "greeter", version: "1.0.0" } }, 4)
     }
     0
 }
 ```
 
-`@derive(mcp.ToolService)` writes `layer readme.Greeter.Tools: mcp.Tools needs { readme.Greeter }`.
+`@derive(mcpx.ToolService)` writes `layer readme.Greeter.Tools: mcpx.Tools needs { readme.Greeter }`.
 The service stays an ordinary Blood service: other code calls it directly, and a test can
 provide a different layer for it. Each operation becomes a tool:
 
@@ -80,7 +94,7 @@ provide a different layer for it. Each operation becomes a tool:
   | an enum without fields | `string` with an `enum` of the variant names |
 
   An `Option<T>` parameter or field is optional and also accepts `null`; everything else is
-  required. A parameter of type `mcp.Ctx` isn't an argument: it receives the request's context
+  required. A parameter of type `mcpx.Ctx` isn't an argument: it receives the request's context
   (see [While a request runs](#while-a-request-runs)).
 - **Arguments:** each one decodes with `std.Json`. A missing or mistyped argument is an
   `INVALID_PARAMS` protocol error, and so is an unknown tool name.
@@ -89,24 +103,24 @@ provide a different layer for it. Each operation becomes a tool:
   | Return type | Result |
   |---|---|
   | `str` | Text content |
-  | `mcp.CallToolResult` | Returned as is |
+  | `mcpx.CallToolResult` | Returned as is |
   | `()` | An empty result |
   | a struct | `structuredContent`, an `outputSchema` from the struct, and the same JSON as text |
   | any other `std.Json` type | Its JSON as text |
 
-- **Failures:** an operation may fail only `mcp.ToolError` (the tool ran and failed; the client
-  gets `isError: true` and the message) and `mcp.RpcError` (a protocol error). The deriver
+- **Failures:** an operation may fail only `mcpx.ToolError` (the tool ran and failed; the client
+  gets `isError: true` and the message) and `jsonrpc.RpcError` (a protocol error). The deriver
   refuses any other failure type.
 
 A struct field's doc comment becomes its `description`. The deriver can't read
 `@std.Json(rename: ...)` and `rename_all`, so a schema names fields as they're declared, and a
 type that renames its keys gets a schema that doesn't match its JSON. Enums whose variants
 carry fields have no schema and are refused. When you need any of these, write the
-`mcp.Tools` layer by hand.
+`mcpx.Tools` layer by hand.
 
 ### Writing the tools layer by hand
 
-A hand-written `mcp.Tools` layer controls the schemas and the dispatch:
+A hand-written `mcpx.Tools` layer controls the schemas and the dispatch:
 
 ```blood
 @derive(std.Json, std.JsonSchema)
@@ -115,22 +129,22 @@ priv struct GreetArgs {
     name: str
 }
 
-priv layer GreeterTools: mcp.Tools {
-    fn list() -> Vec<mcp.Tool> {
-        [mcp.Tool {
+priv layer GreeterTools: mcpx.Tools {
+    fn list() -> Vec<mcpx.Tool> {
+        [mcpx.Tool {
             name: "greet",
             description: .Some("Says hello"),
             input_schema: GreetArgs.json_schema().encode(),
         }]
     }
-    fn call(_ctx: mcp.Ctx, name: str, args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
+    fn call(_ctx: mcpx.Ctx, name: str, args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError } {
         match name {
             "greet" => {
-                let a = mcp.decode_args<GreetArgs>(args)?
-                if a.name.is_empty() { fail mcp.ToolError { message: "name is empty" } }
-                mcp.CallToolResult.text("Hello, ${a.name}!")
+                let a = mcpx.decode_args<GreetArgs>(args)?
+                if a.name.is_empty() { fail mcpx.ToolError { message: "name is empty" } }
+                mcpx.CallToolResult.text("Hello, ${a.name}!")
             },
-            _ => fail mcp.RpcError.not_found("tool ${name}"),
+            _ => fail mcpx.not_found("tool ${name}"),
         }
     }
 }
@@ -138,14 +152,14 @@ priv layer GreeterTools: mcp.Tools {
 
 The standard library's `@derive(std.JsonSchema)` writes `GreetArgs.json_schema()` from the
 struct, with the doc comments as descriptions, so the schema the client sees and the struct
-`mcp.decode_args<GreetArgs>` decodes can't drift apart. `mcp.decode_args<T>` fails with
+`mcpx.decode_args<GreetArgs>` decodes can't drift apart. `mcpx.decode_args<T>` fails with
 `INVALID_PARAMS` when the arguments don't decode as `T`.
 
 ## Streamable HTTP
 
 ```blood
-let listener = mcp.listen_local(3000)?
-mcp.serve_http(server, mcp.HttpConfig {}, listener)
+let listener = mcpx.listen_local(3000)?
+mcpx.serve_http(server, mcpx.HttpConfig {}, listener)
 ```
 
 `serve_http` runs until its task scope is cancelled. `config.reactors` threads (pkg/http's
@@ -193,10 +207,10 @@ On 2026-07-28:
 ### Mounting in a site's own routes
 
 A server that's part of a larger site writes its routes with pkg/http, typically as a
-`@derive(http.Api)` service, and serves with `mcp.serve_http_with(server, config, auth,
+`@derive(http.Api)` service, and serves with `mcpx.serve_http_with(server, config, auth,
 listener)`. MCP's routes are added to the site's `http.Exchange`. pkg/http's `Exchange`
-belongs to one reactor thread, so the site provides it in an `mcp.Routes` layer, whose `serve`
-runs on each reactor and calls `mcp.serve_reactor(r)`:
+belongs to one reactor thread, so the site provides it in an `mcpx.Routes` layer, whose `serve`
+runs on each reactor and calls `mcpx.serve_reactor(r)`:
 
 ```blood
 @derive(http.Api)
@@ -215,14 +229,14 @@ priv layer SiteLive: readme.Site {
     }
 }
 
-priv layer SiteRoutes: mcp.Routes needs { mcp.Features, mcp.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    fn serve(r: mcp.Reactor) {
-        provide { SiteLive, readme.Site.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcp.serve_reactor(r) }
+priv layer SiteRoutes: mcpx.Routes needs { mcpx.Features, mcpx.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+    fn serve(r: mcpx.Reactor) {
+        provide { SiteLive, readme.Site.Http.App, http.Exchange.FromApp, http.WorkerHandler.None } { mcpx.serve_reactor(r) }
     }
 }
 
 provide { SiteRoutes } {
-    mcp.serve_http_with(server, mcp.HttpConfig { path: "/", reactors: 2 }, .None, listener)
+    mcpx.serve_http_with(server, mcpx.HttpConfig { path: "/", reactors: 2 }, .None, listener)
 }
 ```
 
@@ -235,12 +249,12 @@ provide { SiteRoutes } {
   `text/html,*/*;q=0.8` gets the page, and an MCP client's `text/event-stream` gets the stream.
   A `DELETE` is MCP's when it has an `Mcp-Session-Id`. A shared route keeps the site's body plan.
 - A site route on MCP's `POST` is a `RouteConflict`, and `serve_http_with` returns at once.
-  `mcp.try_serve_http_with` fails with an `mcp.ServeError` that says why serving ended by itself:
+  `mcpx.try_serve_http_with` fails with an `mcpx.ServeError` that says why serving ended by itself:
   the routes conflict, the listener failed, or `workers` is more than pkg/http allows.
 
   ```blood
   try {
-      mcp.try_serve_http_with(server, config, .None, listener)?
+      mcpx.try_serve_http_with(server, config, .None, listener)?
   } catch {
       e => std.sys.Stdio.eprintln("can't serve: ${std.text.show(e)}"),
   }
@@ -254,55 +268,55 @@ provide { SiteRoutes } {
 ### Many endpoints from one process
 
 `config.path` (and each of `config.more_paths`) may be a pkg/http route pattern, such as
-`/{owner}/{repo}` or `/docs/*rest`. An `mcp.Servers` layer then chooses the `mcp.Server` that
-answers each `POST` from its path and headers, and the site's `mcp.Routes` layer calls
-`mcp.serve_reactor_for(r)` instead of `mcp.serve_reactor(r)`:
+`/{owner}/{repo}` or `/docs/*rest`. An `mcpx.Servers` layer then chooses the `mcpx.Server` that
+answers each `POST` from its path and headers, and the site's `mcpx.Routes` layer calls
+`mcpx.serve_reactor_for(r)` instead of `mcpx.serve_reactor(r)`:
 
 ```blood
-priv layer Teams: mcp.Servers {
-    fn server(base: mcp.Server, req: mcp.ServerRequest) -> mcp.Server fails { mcp.Refusal } {
-        if req.path != "/teams/red" { fail mcp.Refusal { status: 404, message: "no such team" } }
-        mcp.Server { instructions: "Red team's server", ..base.clone() }
+priv layer Teams: mcpx.Servers {
+    fn server(base: mcpx.Server, req: mcpx.ServerRequest) -> mcpx.Server fails { mcpx.Refusal } {
+        if req.path != "/teams/red" { fail mcpx.Refusal { status: 404, message: "no such team" } }
+        mcpx.Server { instructions: "Red team's server", ..base.clone() }
     }
 }
 ```
 
 - `base` is the server given to `serve_http_with`. `server` runs on a worker for every message,
   so it may block; cache what is slow to find.
-- An `mcp.Refusal` is answered with its HTTP status and a JSON-RPC error.
+- An `mcpx.Refusal` is answered with its HTTP status and a JSON-RPC error.
 - Only the server varies (its info, instructions, skills and settings). The feature layers and
   the sessions are shared by every endpoint, so a 2025-11-25 session opened at one path is
   accepted at another.
 
 ## While a request runs
 
-Each handler gets an `mcp.Ctx`. Pass it on to send messages on the request's stream. The layer
-then `needs { mcp.Sessions }` (and `std.sys.Clock` for the ones that wait).
+Each handler gets an `mcpx.Ctx`. Pass it on to send messages on the request's stream. The layer
+then `needs { mcpx.Sessions }` (and `std.sys.Clock` for the ones that wait).
 
 | Call | What it sends |
 |---|---|
-| `mcp.log(ctx, .Info, "text")` | `notifications/message`, unless the client's `logging/setLevel` filters it out |
-| `mcp.progress(ctx, done, total, "text")` | `notifications/progress`, only when the request carried a `progressToken` |
-| `mcp.sample_text(ctx, prompt, max_tokens)` | `sampling/createMessage`, then waits for the reply's text |
-| `mcp.elicit(ctx, message, schema)` | `elicitation/create`, then waits for `mcp.Elicited { action, content }` |
-| `mcp.request(ctx, method, params, timeout_ms)` | Any request to the client, then waits for its result |
-| `mcp.close_connection(ctx)` | Closes the HTTP connection without ending the stream (SEP-1699). The client reconnects with `Last-Event-ID`. |
-| `mcp.resource_updated(uri)` | `notifications/resources/updated` to subscribed 2025-11-25 sessions and 2026-07-28 listen streams |
-| `mcp.cancelled(ctx)` | Nothing: answers whether the client cancelled the request (see [Cancellation](#cancellation)) |
+| `mcpx.log(ctx, .Info, "text")` | `notifications/message`, unless the client's `logging/setLevel` filters it out |
+| `mcpx.progress(ctx, done, total, "text")` | `notifications/progress`, only when the request carried a `progressToken` |
+| `mcpx.sample_text(ctx, prompt, max_tokens)` | `sampling/createMessage`, then waits for the reply's text |
+| `mcpx.elicit(ctx, message, schema)` | `elicitation/create`, then waits for `mcpx.Elicited { action, content }` |
+| `mcpx.request(ctx, method, params, timeout_ms)` | Any request to the client, then waits for its result |
+| `mcpx.close_connection(ctx)` | Closes the HTTP connection without ending the stream (SEP-1699). The client reconnects with `Last-Event-ID`. |
+| `mcpx.resource_updated(uri)` | `notifications/resources/updated` to subscribed 2025-11-25 sessions and 2026-07-28 listen streams |
+| `mcpx.cancelled(ctx)` | Nothing: answers whether the client cancelled the request (see [Cancellation](#cancellation)) |
 
 On 2025-11-25, `sample_text` and `elicit` fail with `ToolError` when the client didn't declare
 the capability. On 2026-07-28 they become multi-round input; see [2026-07-28](#2026-07-28).
 
 ```blood
-priv layer SlowTools: mcp.Tools needs { mcp.Sessions, std.sys.Clock } {
-    fn list() -> Vec<mcp.Tool> { [mcp.Tool { name: "count", description: .Some("Counts to three") }] }
-    fn call(ctx: mcp.Ctx, _name: str, _args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
-        mcp.log(ctx, .Info, "counting")
+priv layer SlowTools: mcpx.Tools needs { mcpx.Sessions, std.sys.Clock } {
+    fn list() -> Vec<mcpx.Tool> { [mcpx.Tool { name: "count", description: .Some("Counts to three") }] }
+    fn call(ctx: mcpx.Ctx, _name: str, _args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError } {
+        mcpx.log(ctx, .Info, "counting")
         for i in 1..=3u64 {
-            mcp.progress(ctx, i, 3, "step ${i}")
+            mcpx.progress(ctx, i, 3, "step ${i}")
             std.sys.Clock.sleep(std.time.millis(10))
         }
-        mcp.CallToolResult.text("done")
+        mcpx.CallToolResult.text("done")
     }
 }
 ```
@@ -310,20 +324,20 @@ priv layer SlowTools: mcp.Tools needs { mcp.Sessions, std.sys.Clock } {
 ## Resources, prompts and completions
 
 ```blood
-priv layer Docs: mcp.Resources {
-    fn list() -> Vec<mcp.Resource> {
-        [mcp.Resource { uri: "docs://readme", name: "README", mime_type: .Some("text/markdown") }]
+priv layer Docs: mcpx.Resources {
+    fn list() -> Vec<mcpx.Resource> {
+        [mcpx.Resource { uri: "docs://readme", name: "README", mime_type: .Some("text/markdown") }]
     }
-    fn templates() -> Vec<mcp.ResourceTemplate> { [] }
-    fn read(_ctx: mcp.Ctx, uri: str) -> Vec<mcp.ResourceContents> fails { mcp.RpcError } {
-        if uri != "docs://readme" { fail mcp.RpcError { code: mcp.RESOURCE_NOT_FOUND, message: "no ${uri}" } }
-        [mcp.ResourceContents { uri: uri.clone(), mime_type: .Some("text/markdown"), text: .Some("# Hello") }]
+    fn templates() -> Vec<mcp.Resource.Template> { [] }
+    fn read(_ctx: mcpx.Ctx, uri: str) -> Vec<mcpx.ResourceContents> fails { jsonrpc.RpcError } {
+        if uri != "docs://readme" { fail jsonrpc.RpcError { code: mcp.ERROR_RESOURCE_NOT_FOUND, message: "no ${uri}" } }
+        [mcpx.ResourceContents { uri: uri.clone(), mime_type: .Some("text/markdown"), text: .Some("# Hello") }]
     }
 }
 ```
 
-`mcp.Prompts` has `list` and `get(ctx, name, args)`, which returns `mcp.GetPromptResult`.
-`mcp.Completions` has `complete(req)`, which returns `mcp.Completion`. The conformance fixtures
+`mcpx.Prompts` has `list` and `get(ctx, name, args)`, which returns `mcpx.GetPromptResult`.
+`mcpx.Completions` has `complete(req)`, which returns `mcpx.Completion`. The conformance fixtures
 in `conformance_fixtures.blood` implement all four services, the Tasks tools and two
 skills. `blood build conformance.server.main` builds them into a server on `$PORT`.
 
@@ -339,38 +353,38 @@ header over HTTP). Handlers don't need to know which one they're serving.
   so must any `Mcp-Param-*` header a tool's `x-mcp-header` annotations ask for. A mismatch is
   `400` with `-32020`.
 - **Caching hints:** list and read results carry `ttlMs` and `cacheScope`, from
-  `mcp.Server.ttl_ms` (default `0`) and `cache_scope` (default `"private"`).
+  `mcpx.Server.ttl_ms` (default `0`) and `cache_scope` (default `"private"`).
 - **Notifications:** `subscriptions/listen` opens a stream of the list changes and resource
-  updates the client opts in to. `mcp.notify_change(.ToolsList)` (or `.PromptsList`,
+  updates the client opts in to. `mcpx.notify_change(.ToolsList)` (or `.PromptsList`,
   `.ResourcesList`, `.Resource(uri)`) reaches those streams and 2025-11-25 sessions alike.
 - **Input from the client:** the server can't send requests, so input is a multi-round
-  request (SEP-2322). `mcp.elicit`, `mcp.sample_text` and `mcp.ask` stop the handler when the
+  request (SEP-2322). `mcpx.elicit`, `mcpx.sample_text` and `mcpx.ask` stop the handler when the
   client hasn't answered yet, and the client gets an `InputRequiredResult` listing what to
   answer. The client retries with `inputResponses`, and the handler runs again from the start,
   this time getting its answer. On 2025-11-25 the same calls send a request on the call's
   stream and wait.
 
 ```blood
-@derive(std.Json, Copy, mcp.ElicitSchema)
+@derive(std.Json, Copy, mcpx.ElicitSchema)
 priv struct Confirmation {
     /// Whether to go ahead.
     ok: bool
 }
 
-priv layer ConfirmTools: mcp.Tools needs { mcp.Sessions, std.sys.Clock } {
-    fn list() -> Vec<mcp.Tool> { [mcp.Tool { name: "confirm", description: .Some("Asks before acting") }] }
-    fn call(ctx: mcp.Ctx, _name: str, _args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
-        let answer = mcp.elicit(ctx, "Go ahead?", Confirmation.elicit_schema())?
-        match mcp.accepted<Confirmation>(answer)? {
-            .Some(c) => mcp.CallToolResult.text(if c.ok { "going ahead" } else { "stopped" }),
-            .None => mcp.CallToolResult.text("action: ${answer.action}"),
+priv layer ConfirmTools: mcpx.Tools needs { mcpx.Sessions, std.sys.Clock } {
+    fn list() -> Vec<mcpx.Tool> { [mcpx.Tool { name: "confirm", description: .Some("Asks before acting") }] }
+    fn call(ctx: mcpx.Ctx, _name: str, _args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError } {
+        let answer = mcpx.elicit(ctx, "Go ahead?", Confirmation.elicit_schema())?
+        match mcpx.accepted<Confirmation>(answer)? {
+            .Some(c) => mcpx.CallToolResult.text(if c.ok { "going ahead" } else { "stopped" }),
+            .None => mcpx.CallToolResult.text("action: ${answer.action}"),
         }
     }
 }
 ```
 
-`@derive(mcp.ElicitSchema)` writes `Confirmation.elicit_schema()` from the struct, and
-`mcp.accepted<Confirmation>` decodes an accepted answer into it (`None` when the user declined
+`@derive(mcpx.ElicitSchema)` writes `Confirmation.elicit_schema()` from the struct, and
+`mcpx.accepted<Confirmation>` decodes an accepted answer into it (`None` when the user declined
 or cancelled). A field's literal default (`= true`, `= 3`, `= "Ada"`) becomes the schema's
 `default`; an enum default isn't a literal to the deriver and is left out. An elicitation
 asks only for a flat object, so the deriver refuses fields
@@ -378,61 +392,61 @@ other than strings, booleans, numbers, field-less enums (one choice), `Vec`s of 
 choices), and `Option`s of these (optional).
 
 Because the handler runs again on each round, anything it did before asking happens again.
-`mcp.ask_all(ctx, requests, state)` asks for several inputs at once and sets the
+`mcpx.ask_all(ctx, requests, state)` asks for several inputs at once and sets the
 `requestState` the client carries to the next round, readable there as `ctx.request_state`.
 The server signs it with a per-process key, so a client can't forge it. A request for input
 the client didn't declare a capability for fails `-32021`.
 
 ## Tasks
 
-With `mcp.Server.tasks: true`, a tool whose `execution.taskSupport` is `optional` or
+With `mcpx.Server.tasks: true`, a tool whose `execution.taskSupport` is `optional` or
 `required` runs as a task for a 2026-07-28 client that declares the
 `io.modelcontextprotocol/tasks` extension. The client gets a `CreateTaskResult` at once and
 polls with `tasks/get`. The handler keeps running and doesn't change:
 
 ```blood
-priv layer ReportTools: mcp.Tools needs { std.sys.Clock } {
-    fn list() -> Vec<mcp.Tool> {
-        [mcp.Tool {
+priv layer ReportTools: mcpx.Tools needs { std.sys.Clock } {
+    fn list() -> Vec<mcpx.Tool> {
+        [mcpx.Tool {
             name: "report",
             description: .Some("Builds a long report"),
-            execution: .Some(mcp.ToolExecution { task_support: "optional" }),
+            execution: .Some(mcpx.ToolExecution { task_support: "optional" }),
         }]
     }
-    fn call(_ctx: mcp.Ctx, _name: str, _args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
+    fn call(_ctx: mcpx.Ctx, _name: str, _args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError } {
         std.sys.Clock.sleep(std.time.millis(10))
-        mcp.CallToolResult.text("report ready")
+        mcpx.CallToolResult.text("report ready")
     }
 }
 ```
 
-- Input a task's handler asks for (`mcp.elicit`, `mcp.ask`) shows on `tasks/get` as
+- Input a task's handler asks for (`mcpx.elicit`, `mcpx.ask`) shows on `tasks/get` as
   `input_required`, and the handler waits for the client's `tasks/update`.
-- `tasks/cancel` cancels the task; the handler sees `mcp.cancelled(ctx)`.
+- `tasks/cancel` cancels the task; the handler sees `mcpx.cancelled(ctx)`.
 - A finished task stays readable for `task_ttl_ms` (default 10 minutes), and `tasks/get`
   suggests polling every `task_poll_ms` (default 500).
 - A `required` tool fails `-32021` for a client without the extension.
 - A tool named in `deferred_task_tools` doesn't start as a task. It can gather input through
-  multi-round requests first, then call `mcp.start_task(ctx)` to answer with the task and
+  multi-round requests first, then call `mcpx.start_task(ctx)` to answer with the task and
   continue in it.
 - `subscriptions/listen` with `taskIds` streams `notifications/tasks` for those tasks.
 
 ## Skills
 
 The Skills extension (SEP-2640) publishes [Agent Skills](https://agentskills.io) as resources:
-each file of a skill is a `skill://` resource. Build a skill with `mcp.skill` and put it in
-`mcp.Server.skills`:
+each file of a skill is a `skill://` resource. Build a skill with `mcpx.skill` and put it in
+`mcpx.Server.skills`:
 
 ```blood
-let skill = mcp.skill("skill://git-workflow", [
-    mcp.SkillFile.text("SKILL.md", "---\nname: git-workflow\ndescription: Follow this team's Git conventions\n---\n\nBranch from main.\n"),
+let skill = mcpx.skill("skill://git-workflow", [
+    mcpx.SkillFile.text("SKILL.md", "---\nname: git-workflow\ndescription: Follow this team's Git conventions\n---\n\nBranch from main.\n"),
 ])?
-let server = mcp.Server { info: mcp.Implementation { name: "docs", version: "1.0.0" }, skills: [skill] }
+let server = mcpx.Server { info: mcp.Implementation { name: "docs", version: "1.0.0" }, skills: [skill] }
 ```
 
-`mcp.skill` parses the `SKILL.md` frontmatter as YAML and checks the skill: its name, its
+`mcpx.skill` parses the `SKILL.md` frontmatter as YAML and checks the skill: its name, its
 description, that the URI's last segment is the name, and the per-skill limits (512 files,
-16 MiB). It fails `mcp.SkillError` otherwise. `mcp.load_skills("skills", "skill://")` loads
+16 MiB). It fails `mcpx.SkillError` otherwise. `mcpx.load_skills("skills", "skill://")` loads
 every directory under `skills` that holds a `SKILL.md`, nested ones included.
 
 The server then declares the extension with `directoryRead: true`, lists every skill file in
@@ -443,25 +457,25 @@ SHA-256 digest and size. This works on both revisions.
 ## MCP Apps
 
 MCP Apps (`io.modelcontextprotocol/ui`, SEP-1865) lets a host render a tool's results in an
-HTML view the server serves as a `ui://` resource. Set `mcp.Server.apps: true` to declare the
-extension, name the view in the tool's `_meta.ui`, and serve the view from `mcp.Resources`:
+HTML view the server serves as a `ui://` resource. Set `mcpx.Server.apps: true` to declare the
+extension, name the view in the tool's `_meta.ui`, and serve the view from `mcpx.Resources`:
 
 ```blood
-let tool = mcp.app_tool(mcp.Tool { name: "weather", description: .Some("Shows the forecast") }, .View { resource_uri: "ui://weather/view.html" })?
-let listed = mcp.app_resource("ui://weather/view.html", "Weather view", mcp.AppResourceMeta { prefers_border: .Some(true) })?
-let read = mcp.app_contents("ui://weather/view.html", "<!doctype html><title>Weather</title>", mcp.AppResourceMeta { prefers_border: .Some(true) })
+let tool = mcpx.app_tool(mcpx.Tool { name: "weather", description: .Some("Shows the forecast") }, .View { resource_uri: "ui://weather/view.html" })?
+let listed = mcpx.app_resource("ui://weather/view.html", "Weather view", mcpx.AppResourceMeta { prefers_border: .Some(true) })?
+let read = mcpx.app_contents("ui://weather/view.html", "<!doctype html><title>Weather</title>", mcpx.AppResourceMeta { prefers_border: .Some(true) })
 ```
 
 - `.View { resource_uri, visibility, entrypoint }` names the view. `visibility` defaults to
   the model and views both; `entrypoint: true` lets the user open the view from the host's
   list of apps. `.AppOnly` marks a tool only views call.
-- `mcp.AppResourceMeta` holds the view's `csp`, `permissions`, `domain`, `prefers_border`
+- `mcpx.AppResourceMeta` holds the view's `csp`, `permissions`, `domain`, `prefers_border`
   and display modes. Put it on both the listed resource and the read contents; hosts read
   the contents first.
 - A host that doesn't render views still calls the tool, so its result needs text.
-  `mcp.client_renders_apps(ctx)` says whether this client renders them.
-- On the client, `mcp.tool_view(tool)` answers the view a listed tool names, and
-  `mcp.apps_client_extension()` is the capability to declare under `extensions`.
+  `mcpx.client_renders_apps(ctx)` says whether this client renders them.
+- On the client, `mcpx.tool_view(tool)` answers the view a listed tool names, and
+  `mcpx.apps_client_extension()` is the capability to declare under `extensions`.
 
 Tools, resources, contents and tool results all carry `_meta` as JSON text in their `meta`
 field.
@@ -472,7 +486,7 @@ field.
 (`io.modelcontextprotocol/events`, SEP-3415) let a client subscribe to things that happen
 upstream, such as a new incident or a push to a repository, and get an event for each. The
 extension is defined for 2026-07-28. A server lists its event types and reads their events in
-an `mcp.Events` layer. The check function, `check`, gets a subscription's arguments and cursor
+an `mcpx.Events` layer. The check function, `check`, gets a subscription's arguments and cursor
 and answers the events since the cursor and the position after them. With no cursor it answers
 the current position and no events ("start from now"). The cursor is opaque to clients, so it
 can be the upstream's own position:
@@ -483,22 +497,22 @@ priv struct Tick {
     second: u64
 }
 
-priv layer Ticks: mcp.Events needs { std.sys.Clock } {
-    fn list() -> Vec<mcp.EventType> {
-        [mcp.EventType { name: "clock.tick", description: "Fires every second", payload_schema: Tick.json_schema().encode(), poll_ms: 1_000, check_ms: 1_000 }]
+priv layer Ticks: mcpx.Events needs { std.sys.Clock } {
+    fn list() -> Vec<mcpx.EventType> {
+        [mcpx.EventType { name: "clock.tick", description: "Fires every second", payload_schema: Tick.json_schema().encode(), poll_ms: 1_000, check_ms: 1_000 }]
     }
-    fn validate(name: str, _arguments: std.json.Value) fails { mcp.EventError } {
-        if name != "clock.tick" { fail mcp.EventError.NotFound }
+    fn validate(name: str, _arguments: std.json.Value) fails { mcpx.EventError } {
+        if name != "clock.tick" { fail mcpx.EventError.NotFound }
     }
-    fn check(req: mcp.EventRequest) -> mcp.EventBatch fails { mcp.EventError } {
+    fn check(req: mcpx.EventRequest) -> mcpx.EventBatch fails { mcpx.EventError } {
         let now = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
-        let .Some(c) = req.cursor else { return mcp.EventBatch { cursor: .Some("${now}") } }
-        let from = std.num.parse_u64(c) ?? fail mcp.EventError.InvalidParams { message: "not a clock.tick cursor" }
-        let events: Vec<mcp.EventEmit> = []
+        let .Some(c) = req.cursor else { return mcpx.EventBatch { cursor: .Some("${now}") } }
+        let from = std.num.parse_u64(c) ?? fail mcpx.EventError.InvalidParams { message: "not a clock.tick cursor" }
+        let events: Vec<mcpx.EventEmit> = []
         for s in from + 1..now + 1 {
-            events.push(mcp.EventEmit { data: std.json.encode(Tick { second: s }), event_id: "${s}" })
+            events.push(mcpx.EventEmit { data: std.json.encode(Tick { second: s }), event_id: "${s}" })
         }
-        mcp.EventBatch { events, cursor: .Some("${now}") }
+        mcpx.EventBatch { events, cursor: .Some("${now}") }
     }
 }
 ```
@@ -511,11 +525,11 @@ The server declares the extension in `server/discover` and serves `events/list`,
   with `notifications/events/active`, sends a heartbeat with the current cursor every
   `Server.event_heartbeat_ms` (30 s; the client may ask for 1 s to 5 min), and ends when the
   client closes it. A push stream holds a worker only while a check runs.
-- **Failures:** `mcp.EventError` is `InvalidParams` (`-32602`), `NotFound` (`-32023`),
+- **Failures:** `mcpx.EventError` is `InvalidParams` (`-32602`), `NotFound` (`-32023`),
   `Forbidden` (`-32024`), `ResourceExhausted` (`-32025`), `Unsupported` (`-32026`), and two that
   may pass: `Upstream` (`-32603`) and `Failed { code, ... }`. On a poll each is a JSON-RPC
   error. A push stream reports the two that may pass (`notifications/events/error`) and goes
-  on; the others end it (`notifications/events/terminated`). `mcp.event_args<T>(arguments)`
+  on; the others end it (`notifications/events/terminated`). `mcpx.event_args<T>(arguments)`
   decodes the arguments, failing `InvalidParams`.
 - **Each event** gets the event type's name, a random `eventId` unless the upstream gave one,
   `now` as its `timestamp` unless it has one, and as its `cursor` its own, else the batch's
@@ -524,22 +538,22 @@ The server declares the extension in `server/discover` and serves `events/list`,
   (`400` `-32020` otherwise).
 
 For an upstream with no history to read, such as webhooks or a message bus, emit events into
-`mcp.EventBuffer.Memory(max_age_ms, max_events)` with `mcp.EventBuffer.emit(name, event)`, and
-answer `check` with `mcp.EventBuffer.read(req)`, filtering the events by the arguments. Its
+`mcpx.EventBuffer.Memory(max_age_ms, max_events)` with `mcpx.EventBuffer.emit(name, event)`, and
+answer `check` with `mcpx.EventBuffer.read(req)`, filtering the events by the arguments. Its
 cursors don't survive a restart: a client resuming with an older one is told `truncated`.
 
 ### Webhook delivery
 
-Provide `mcp.Webhooks.Memory(config)` instead of `mcp.Webhooks.None` and the server serves
+Provide `mcpx.Webhooks.Memory(config)` instead of `mcpx.Webhooks.None` and the server serves
 `events/subscribe` and `events/unsubscribe` too, for the event types whose `delivery` lists
 `.Webhook` (the default). A client subscribes with an `https` callback URL and a Standard
 Webhooks secret (`whsec_` and the base64 of 24 to 64 bytes), and the server POSTs each event
 to it, signed (`webhook-id`, `webhook-timestamp`, `webhook-signature`), with
-`X-MCP-Subscription-Id`. `mcp.serve_http` runs the deliveries on `config.workers` workers of
+`X-MCP-Subscription-Id`. `mcpx.serve_http` runs the deliveries on `config.workers` workers of
 its own.
 
 ```blood
-let config = mcp.WebhookConfig { max_ttl_ms: 900_000, default_ttl_ms: 900_000 }
+let config = mcpx.WebhookConfig { max_ttl_ms: 900_000, default_ttl_ms: 900_000 }
 ```
 
 - **Authenticated callers only.** A subscription belongs to the caller's principal, so
@@ -569,10 +583,10 @@ let config = mcp.WebhookConfig { max_ttl_ms: 900_000, default_ttl_ms: 900_000 }
   ends gets a `terminated` envelope.
 - **Limits.** `max_subscriptions` in all and `max_per_url` per owner and URL, past which
   `events/subscribe` is `ResourceExhausted` (`-32025`).
-- `mcp.Webhooks.list()` describes the live subscriptions without their callback URLs or
+- `mcpx.Webhooks.list()` describes the live subscriptions without their callback URLs or
   secrets, for a health page. Their arguments are there to group by; whether to show them is
   the program's call.
-- **Logging.** `mcp.Webhooks.Memory` logs to `std.Log` (target `mcp.webhooks`): each
+- **Logging.** `mcpx.Webhooks.Memory` logs to `std.Log` (target `mcpx.webhooks`): each
   `events/subscribe` and `events/unsubscribe` with its arguments and outcome, each POST with its
   `webhook-id`, kind, attempt, outcome and duration, and each retry given up, suspension,
   expiry and termination. Callback URLs are logged without their query, and secrets never.
@@ -603,7 +617,7 @@ By default every client gets SEP-3415. No client known (December 2026) follows i
 
 ```blood
 let ticks: Vec<str> = []
-c.follow_events("clock.tick", std.json.Value.Null, mcp.FollowOptions {}, { sig =>
+c.follow_events("clock.tick", std.json.Value.Null, mcpx.FollowOptions {}, { sig =>
     if sig is .Event { occurrence } { ticks.push(occurrence.event_id.clone()) }
     ticks.len() < 2
 })?
@@ -616,17 +630,17 @@ dropped, drops repeated event ids, and fails with the server's error when the su
 terminated. `FollowOptions.delivery` forces a mode and `cursor` resumes. The protocol's own
 requests are `list_events`, `poll_events`, `stream_events`, `subscribe_webhook` and
 `unsubscribe_webhook`. A webhook receiver checks each delivery with
-`mcp.verify_webhook(secret, mcp.WebhookDelivery { id, timestamp, signature, body }, now_s)`, and
-`mcp.new_webhook_secret()` makes a secret.
+`mcpx.verify_webhook(secret, mcpx.WebhookDelivery { id, timestamp, signature, body }, now_s)`, and
+`mcpx.new_webhook_secret()` makes a secret.
 
 ## Authorization
 
 ### On the server
 
-`mcp.serve_http_auth(server, config, auth, listener)` serves like `serve_http`, but every
-request needs a bearer token. Provide an `mcp.TokenVerifier`:
+`mcpx.serve_http_auth(server, config, auth, listener)` serves like `serve_http`, but every
+request needs a bearer token. Provide an `mcpx.TokenVerifier`:
 
-- `mcp.TokenVerifier.Jwt(config)` checks JWT access tokens (RFC 9068) with
+- `mcpx.TokenVerifier.Jwt(config)` checks JWT access tokens (RFC 9068) with
   [blood-jwt](https://github.com/jamesward/blood-jwt): the signature against the issuer's keys,
   `iss` (`config.issuer`, exactly), `exp`, `nbf` and `iat` (with `leeway_s`, 30 s), and `typ`
   when `config.typ` is set. It takes the keys from a `jose.KeySet`, usually
@@ -634,20 +648,20 @@ request needs a bearer token. Provide an `mcp.TokenVerifier`:
   rotated ones. RS256, PS256, ES256, ES384 and EdDSA are accepted by default; HS* never is,
   since an issuer's published keys are public. `scope` (or an `scp` array) and `client_id` (or
   `azp`) feed the principal.
-- `mcp.TokenVerifier.Introspection(config)` asks the authorization server about each token
+- `mcpx.TokenVerifier.Introspection(config)` asks the authorization server about each token
   (RFC 7662), authenticating with `config.client_id` and `client_secret`. A token is accepted
   only when the answer's `active` is `true` and its `exp` hasn't passed. Each request costs a
   round trip; nothing is cached.
-- `mcp.TokenVerifier.Static(tokens)` accepts a fixed list of tokens, each with its
-  `mcp.Principal`.
+- `mcpx.TokenVerifier.Static(tokens)` accepts a fixed list of tokens, each with its
+  `mcpx.Principal`.
 
 ```blood
-let auth = mcp.AuthConfig {
+let auth = mcpx.AuthConfig {
     resource: "http://localhost:3000/mcp",
     authorization_servers: ["https://auth.example.com"],
     required_scopes: ["mcp:read"],
 }
-mcp.serve_http_auth(server, mcp.HttpConfig {}, auth, listener)
+mcpx.serve_http_auth(server, mcpx.HttpConfig {}, auth, listener)
 ```
 
 - The token's `audience` must name `auth.resource` (RFC 8707), and it must hold every scope
@@ -658,7 +672,7 @@ mcp.serve_http_auth(server, mcp.HttpConfig {}, auth, listener)
   `/.well-known/oauth-protected-resource` plus the resource's path, and at the root.
 - A 2025-11-25 session belongs to the principal that created it; another principal's token
   gets `403` on it.
-- `mcp.principal(ctx)` answers who called, on both revisions.
+- `mcpx.principal(ctx)` answers who called, on both revisions.
 
 ### On the client
 
@@ -683,30 +697,30 @@ Set `ClientConfig.oauth` and the client authorizes when a server answers `401`:
 ## Skills, views and other files
 
 Keep skills, app views and other assets as ordinary files beside the server, and read them
-at startup. `mcp.read_assets` reads every file under each directory into a
-`Vec<mcp.AssetFile>` (a path starting with the directory, and the bytes).
-`mcp.skills_of` builds the skills under one directory, and `mcp.asset_text` reads a file
+at startup. `mcpx.read_assets` reads every file under each directory into a
+`Vec<mcpx.AssetFile>` (a path starting with the directory, and the bytes).
+`mcpx.skills_of` builds the skills under one directory, and `mcpx.asset_text` reads a file
 by path:
 
 ```blood
-let files = mcp.read_assets(["skills", "apps"])?
-let skills = mcp.skills_of(files, "skills", "skill://")?
-let view = mcp.app_contents("ui://weather/view.html", mcp.asset_text(files, "apps/weather/view.html") ?? "", mcp.AppResourceMeta {})
+let files = mcpx.read_assets(["skills", "apps"])?
+let skills = mcpx.skills_of(files, "skills", "skill://")?
+let view = mcpx.app_contents("ui://weather/view.html", mcpx.asset_text(files, "apps/weather/view.html") ?? "", mcpx.AppResourceMeta {})
 ```
 
-`mcp.load_skills("skills", "skill://")` does the first two steps for skills alone.
+`mcpx.load_skills("skills", "skill://")` does the first two steps for skills alone.
 
 ### Embedding them in the program
 
 A program shipped as a single binary, such as a stdio CLI, can embed the files instead.
-Blood can't read files while compiling yet, so `mcp.embed.main` writes them into a `.blood`
+Blood can't read files while compiling yet, so `mcpx.embed.main` writes them into a `.blood`
 file to check in:
 
 ```sh
-blood run mcp.embed.main -- --namespace myapp.assets -o assets.blood skills apps
+blood run mcpx.embed.main -- --namespace myapp.assets -o assets.blood skills apps
 ```
 
-`myapp.assets.files()` then returns the same `Vec<mcp.AssetFile>` that `mcp.read_assets`
+`myapp.assets.files()` then returns the same `Vec<mcpx.AssetFile>` that `mcpx.read_assets`
 would, so only the first line changes:
 
 ```blood
@@ -714,30 +728,30 @@ let files = myapp.assets.files()
 ```
 
 Text files are embedded as strings and other files as bytes. Each byte of a binary file is
-a literal in the source, so large files slow compiling; `mcp.embed.main` warns about files
+a literal in the source, so large files slow compiling; `mcpx.embed.main` warns about files
 over 1 MiB. So an edited file can't ship without regenerating, add a test that
-`mcp.embed.check` passes:
+`mcpx.embed.check` passes:
 
 ```blood
-assert mcp.embed.check(["skills", "apps"], "myapp.assets", "assets.blood")?
+assert mcpx.embed.check(["skills", "apps"], "myapp.assets", "assets.blood")?
 ```
 
 This package embeds its own conformance fixtures this way, from `fixtures/`.
 
 ## A client
 
-`mcp.Client.connect` negotiates 2026-07-28 with `server/discover`, and falls back to
-`initialize` and a session when the server doesn't speak it. Set `preferred: "2025-11-25"` to
+`mcpx.Client.connect` negotiates 2026-07-28 with `server/discover`, and falls back to
+`initialize` and a session when the server doesn't speak it. Set `preferred: .V2025_11_25` to
 skip discovery.
 
 ```blood
-let c = mcp.Client.connect(mcp.ClientConfig { url: url.clone(), preferred: preferred.clone() })?
+let c = mcpx.Client.connect(mcpx.ClientConfig { url: url.clone(), preferred })?
 defer c.close()
 let names = c.list_tools()?.map { t => t.name.clone() }
 let result = c.call_tool("greet", std.json.Value.parse("{\"name\":\"Blood\"}") ?? std.json.Value.Null)?
 ```
 
-The client `needs { mcp.ClientIo }`: `std.sys.Host`, `std.tasks.Tasks`, an `mcp.InputHandler`,
+The client `needs { mcpx.ClientIo }`: `std.sys.Host`, `std.tasks.Tasks`, an `mcpx.InputHandler`,
 `http.DnsLookup`, and `http.TlsNone` (or `http.tls.Live` for `https://`).
 
 - **Lists** (`list_tools`, `list_resources`, `list_prompts`, `list_resource_templates`) follow
@@ -746,7 +760,7 @@ The client `needs { mcp.ClientIo }`: `std.sys.Host`, `std.tasks.Tasks`, an `mcp.
 - **Calls:** `call_tool`, `read_resource`, `get_prompt`, `complete`, `ping`, and `request` for
   any other method. On 2026-07-28 the client sends `Mcp-Method`, `Mcp-Name` and the
   `Mcp-Param-*` headers a tool's annotations ask for.
-- **Input:** `mcp.InputHandler.answer(method, params)` answers elicitation, sampling and roots
+- **Input:** `mcpx.InputHandler.answer(method, params)` answers elicitation, sampling and roots
   requests. Declare `elicitation`, `sampling` and `roots` in `ClientConfig.capabilities` only
   when the handler answers them. On 2026-07-28 the client answers each `InputRequiredResult`
   and retries, up to `max_rounds` (default 8). On 2025-11-25 it answers requests on the call's
@@ -755,15 +769,15 @@ The client `needs { mcp.ClientIo }`: `std.sys.Host`, `std.tasks.Tasks`, an `mcp.
   and `read_directory(uri)`. Loading reads only the `SKILL.md`, and reading checks each file's
   size and digest against the entry, and a `SKILL.md`'s frontmatter too. A mismatch, or a file
   the entry doesn't list, fails `ClientError.Verification`, and the content must not be used.
-- **Failures:** `mcp.ClientError` is `Transport`, `Rpc { code, message, data }`, `Protocol`,
+- **Failures:** `mcpx.ClientError` is `Transport`, `Rpc { code, message, data }`, `Protocol`,
   `Verification`, `Auth`, or `Unauthorized` (a refusal authorizing didn't fix).
 
 ## stdio
 
-`mcp.serve_stdio(server, workers)` reads one message per line from standard input until it
-ends, on either revision. Requests run on up to `workers` tasks, so a handler waiting on the
-client (for sampling, say) doesn't stop the server from reading the reply. Nothing else may
-write to standard output; log to standard error.
+`mcpx.serve_stdio(server, workers)` reads one message per line (4 MiB at most) from standard
+input until it ends, on either revision. Requests run on up to `workers` tasks, so a handler
+waiting on the client (for sampling, say) doesn't stop the server from reading the reply.
+Nothing else may write to standard output; log to standard error.
 
 ## Limitations
 
@@ -777,7 +791,7 @@ write to standard output; log to standard error.
   streams) hold no worker.
 - **Stream messages stay in memory.**
   - A request's stream keeps its messages until they're delivered. If the connection dropped
-    (or the handler called `mcp.close_connection`), they wait for a client to resume with
+    (or the handler called `mcpx.close_connection`), they wait for a client to resume with
     `Last-Event-ID`, or for the session to end.
   - A standalone `GET` stream keeps every message sent on it for as long as it's open.
   - Sessions never expire, so a client that never sends `DELETE` leaves its session and its
@@ -785,10 +799,10 @@ write to standard output; log to standard error.
 - **A standalone stream can't be resumed.** It's dropped when its connection closes. A
   `Last-Event-ID` naming it gets `404`, and what was sent while no client listened is lost.
 - **No stream means no notification.** A message that isn't part of a request, such as
-  `mcp.resource_updated`, goes only to 2025-11-25 standalone streams and 2026-07-28 listen
+  `mcpx.resource_updated`, goes only to 2025-11-25 standalone streams and 2026-07-28 listen
   streams. When none is open, the message is dropped.
 - **Waiting is polling.** A resumed stream checks for new messages every 10 ms. A handler
-  waiting on the client (`mcp.request`, `mcp.sample_text`, `mcp.elicit`) checks for the reply
+  waiting on the client (`mcpx.request`, `mcpx.sample_text`, `mcpx.elicit`) checks for the reply
   every 5 ms.
 - **Writes to one socket aren't serialized.** On a standalone stream, the 15-second keep-alive
   comment and a notification from another task could interleave on the wire. Request streams
@@ -799,8 +813,8 @@ write to standard output; log to standard error.
 ### Cancellation
 
 - **A handler stops only if it checks.** A cancelled request gets no response, but its
-  handler runs to the end unless it calls `mcp.cancelled(ctx)`. `mcp.request`,
-  `mcp.sample_text` and `mcp.elicit` check while they wait on a 2025-11-25 client.
+  handler runs to the end unless it calls `mcpx.cancelled(ctx)`. `mcpx.request`,
+  `mcpx.sample_text` and `mcpx.elicit` check while they wait on a 2025-11-25 client.
 - **How a client cancels depends on the transport.** On 2025-11-25 and on stdio it sends
   `notifications/cancelled`. On 2026-07-28 Streamable HTTP it closes the connection, as the
   spec says, and a `notifications/cancelled` there is ignored: with no session, it can't say
@@ -808,7 +822,7 @@ write to standard output; log to standard error.
   answer reads as having cancelled.
 - **A dropped 2025-11-25 connection doesn't cancel.** This follows that revision's spec:
   disconnection isn't cancellation. The handler finishes, and its messages wait for a resume.
-- **A request to a client that went away waits.** `mcp.request` waits for its full timeout
+- **A request to a client that went away waits.** `mcpx.request` waits for its full timeout
   (60 s by default) when the client vanished without cancelling.
 - **Stopping the server isn't immediate.** Cancelling the task scope of `serve_http` stops
   accepting connections and ends idle and streaming connections within about a second. A
@@ -838,7 +852,7 @@ blood check && blood lint
 |---|---|
 | `dispatch_tests.blood` | Parsing, every method, errors, logging levels, progress, a server-to-client request round trip |
 | `modern_tests.blood` | 2026-07-28: era detection, `_meta`, discovery, caching hints, multi-round input, signed state, headers, `subscriptions/listen`, tasks |
-| `derive_tools_tests.blood` | `@derive(mcp.ToolService)`: schemas, argument decoding, results, failures, `mcp.Ctx` |
+| `derive_tools_tests.blood` | `@derive(mcpx.ToolService)`: schemas, argument decoding, results, failures, `mcpx.Ctx` |
 | `skills_tests.blood` | Frontmatter parsing, skill checks, digests, directory reads, `read_assets`, `load_skills`, embedding (`assets.blood` is current) |
 | `auth_tests.blood` | Server authorization: the metadata document, challenges, scopes, audiences, sessions bound to their principal |
 | `events_tests.blood`, `event_buffer_tests.blood` | Events: listing, poll, push streams, heartbeats, errors, the event buffer |

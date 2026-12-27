@@ -9,10 +9,10 @@
 ///   which the server signs so a client can't forge it.
 /// - On 2025-11-25 each request goes to the client on the request's SSE stream, and the handler
 ///   waits for the answer.
-namespace mcp
+namespace mcpx
 
 /// A request for input from the client.
-pub enum mcp.InputRequest {
+pub enum mcpx.InputRequest {
     /// `elicitation/create`: show `message` and collect an object matching `schema` (JSON text).
     Elicit { message: str, schema: str }
     /// `sampling/createMessage` with one user message.
@@ -22,7 +22,7 @@ pub enum mcp.InputRequest {
 }
 
 /// The JSON-RPC method of `r`.
-pub fn mcp.InputRequest.method(r: mcp.InputRequest) -> str {
+pub fn mcpx.InputRequest.method(r: mcpx.InputRequest) -> str {
     match r {
         .Elicit { .. } => "elicitation/create",
         .Sample { .. } => "sampling/createMessage",
@@ -31,7 +31,7 @@ pub fn mcp.InputRequest.method(r: mcp.InputRequest) -> str {
 }
 
 /// The client capability answering `r` needs.
-pub fn mcp.InputRequest.capability(r: mcp.InputRequest) -> str {
+pub fn mcpx.InputRequest.capability(r: mcpx.InputRequest) -> str {
     match r {
         .Elicit { .. } => "elicitation",
         .Sample { .. } => "sampling",
@@ -40,11 +40,11 @@ pub fn mcp.InputRequest.capability(r: mcp.InputRequest) -> str {
 }
 
 /// The request's `params`, as JSON text.
-pub fn mcp.InputRequest.params(r: mcp.InputRequest) -> str {
+pub fn mcpx.InputRequest.params(r: mcpx.InputRequest) -> str {
     match r {
         .Elicit { message, schema } => "{\"message\":${std.json.encode(message)},\"requestedSchema\":${schema}}",
         .Sample { prompt, max_tokens } => {
-            let message = mcp.PromptMessage { role: .User, content: mcp.text(prompt) }
+            let message = mcpx.PromptMessage { role: .User, content: mcpx.text(prompt) }
             "{\"messages\":[${std.json.encode(message)}],\"maxTokens\":${max_tokens}}"
         },
         .ListRoots => "{}",
@@ -53,7 +53,7 @@ pub fn mcp.InputRequest.params(r: mcp.InputRequest) -> str {
 
 /// The marker a handler's failure carries when it needs input (2026-07-28). It never reaches
 /// the client: the server turns it into an `InputRequiredResult`.
-pub const mcp.INPUT_REQUIRED: i64 = -32099
+pub const mcpx.INPUT_REQUIRED: i32 = -32099
 
 /// The client's answers to `requests`, by key. `state` is the `requestState` to issue if the
 /// client has to answer first; pass `ctx.request_state` to keep the current one.
@@ -61,12 +61,12 @@ pub const mcp.INPUT_REQUIRED: i64 = -32099
 /// On 2026-07-28 a request the client hasn't answered yet stops the handler (see the namespace
 /// docs). On either revision, input whose capability the client didn't declare fails
 /// `MISSING_REQUIRED_CLIENT_CAPABILITY` (`-32021`) with the capabilities in `data`.
-pub fn mcp.ask_all(ctx: mcp.Ctx, requests: Vec<(str, mcp.InputRequest)>, state: str) -> Map<str, std.json.Value> needs { mcp.Sessions, std.sys.Clock } fails { mcp.RpcError } {
+pub fn mcpx.ask_all(ctx: mcpx.Ctx, requests: Vec<(str, mcpx.InputRequest)>, state: str) -> Map<str, std.json.Value> needs { mcpx.Sessions, std.sys.Clock } fails { jsonrpc.RpcError } {
     let answers: Map<str, std.json.Value> = Map.new()
-    let caps = if ctx.modern { ctx.client_capabilities.clone() } else { mcp.Sessions.client_capabilities(ctx.session) }
+    let caps = if ctx.modern { ctx.client_capabilities.clone() } else { mcpx.Sessions.client_capabilities(ctx.session) }
     let declared = std.json.Value.parse(caps) ?? std.json.Value.Null
     let responses = if ctx.input_responses.is_empty() { std.json.Value.Null } else { std.json.Value.parse(ctx.input_responses) ?? std.json.Value.Null }
-    let missing: Vec<(str, mcp.InputRequest)> = []
+    let missing: Vec<(str, mcpx.InputRequest)> = []
     for (key, r) in requests {
         if ctx.modern && responses.get_view(key) is .Some(v) {
             answers.insert(key.clone(), v.to_owned())
@@ -82,20 +82,20 @@ pub fn mcp.ask_all(ctx: mcp.Ctx, requests: Vec<(str, mcp.InputRequest)>, state: 
     }
     if !lacking.is_empty() {
         let parts = lacking.map { c => "${std.json.encode(c)}:{}" }
-        fail mcp.RpcError {
-            code: mcp.MISSING_REQUIRED_CLIENT_CAPABILITY,
+        fail jsonrpc.RpcError {
+            code: mcpx.MISSING_REQUIRED_CLIENT_CAPABILITY,
             message: "Missing required client capability: ${std.text.join(lacking, ", ")}",
-            data: "{\"requiredCapabilities\":{${std.text.join(parts, ",")}}}",
+            data: .Some("{\"requiredCapabilities\":{${std.text.join(parts, ",")}}}"),
         }
     }
     if !ctx.task_id.is_empty() {
-        let got = mcp.task_inputs(ctx, missing)?
+        let got = mcpx.task_inputs(ctx, missing)?
         got.for_each { k, v => answers.insert(k.clone(), v.clone()) }
         return answers
     }
     if !ctx.modern {
         for (key, r) in missing {
-            let v = mcp.request(ctx, r.method(), r.params(), mcp.DEFAULT_REQUEST_TIMEOUT_MS)?
+            let v = mcpx.request(ctx, r.method(), r.params(), mcpx.DEFAULT_REQUEST_TIMEOUT_MS)?
             answers.insert(key.clone(), v)
         }
         return answers
@@ -104,40 +104,40 @@ pub fn mcp.ask_all(ctx: mcp.Ctx, requests: Vec<(str, mcp.InputRequest)>, state: 
     for (key, r) in missing {
         items.push("${std.json.encode(key)}:{\"method\":${std.json.encode(r.method())},\"params\":${r.params()}}")
     }
-    fail mcp.RpcError {
-        code: mcp.INPUT_REQUIRED,
+    fail jsonrpc.RpcError {
+        code: mcpx.INPUT_REQUIRED,
         message: "input required",
-        data: "{\"inputRequests\":{${std.text.join(items, ",")}},\"requestState\":${std.json.encode(state)}}",
+        data: .Some("{\"inputRequests\":{${std.text.join(items, ",")}},\"requestState\":${std.json.encode(state)}}"),
     }
 }
 
 /// The client's answer to one request, under `key`. Keeps the current `requestState`.
-pub fn mcp.ask(ctx: mcp.Ctx, key: str, request: mcp.InputRequest) -> std.json.Value needs { mcp.Sessions, std.sys.Clock } fails { mcp.RpcError } {
-    let answers = mcp.ask_all(ctx, [(key.clone(), request.clone())], ctx.request_state)?
+pub fn mcpx.ask(ctx: mcpx.Ctx, key: str, request: mcpx.InputRequest) -> std.json.Value needs { mcpx.Sessions, std.sys.Clock } fails { jsonrpc.RpcError } {
+    let answers = mcpx.ask_all(ctx, [(key.clone(), request.clone())], ctx.request_state)?
     answers.get_cloned(key) ?? std.json.Value.Null
 }
 
 /// The text of a sampling answer (`content.text`), or `""`.
-pub fn mcp.sampled_text(answer: std.json.Value) -> str {
+pub fn mcpx.sampled_text(answer: std.json.Value) -> str {
     let content = answer.get_view("content") ?? return ""
     (content.get_view("text") ?? std.json.Value.Null).as_str() ?? ""
 }
 
-/// An elicitation answer as `mcp.Elicited`.
-pub fn mcp.elicited(answer: std.json.Value) -> mcp.Elicited {
+/// An elicitation answer as `mcpx.Elicited`.
+pub fn mcpx.elicited(answer: std.json.Value) -> mcpx.Elicited {
     let action = (answer.get_view("action") ?? std.json.Value.Null).as_str() ?? "cancel"
-    mcp.Elicited { action, content: answer.get("content") ?? std.json.Value.Null }
+    mcpx.Elicited { action, content: answer.get("content") ?? std.json.Value.Null }
 }
 
 /// `state` signed for a client to carry: base64url of the state, `.`, and a keyed BLAKE3 MAC.
-pub fn mcp.sign_state(key: [u8; 32], state: str) -> str {
+pub fn mcpx.sign_state(key: [u8; 32], state: str) -> str {
     let bytes = std.bytes.of_str(state)
     let mac = std.hash.blake3_keyed(key, bytes.view_of())
     "${std.enc.base64_str(bytes.view_of(), .UrlNoPad)}.${std.enc.base64_str(mac[0..32], .UrlNoPad)}"
 }
 
 /// The state inside `signed`, when its MAC checks out under `key`.
-pub fn mcp.verify_state(key: [u8; 32], signed: str) -> Option<str> {
+pub fn mcpx.verify_state(key: [u8; 32], signed: str) -> Option<str> {
     let dot = (try signed.rfind(".")).ok() ?? return .None
     let body = (try std.enc.base64_decode_vec(std.bytes.of_str(signed[0..dot]).view_of(), .UrlNoPad)).ok() ?? return .None
     let mac = (try std.enc.base64_decode_vec(std.bytes.of_str(signed[dot + 1..signed.len()]).view_of(), .UrlNoPad)).ok() ?? return .None

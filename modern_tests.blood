@@ -1,41 +1,41 @@
-namespace mcp
+namespace mcpx
 
 const META: str = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}"
 
-priv fn modern(text: str) -> mcp.ModernReply needs { mcp.Features } fails { mcp.RpcError } {
-    let msg = mcp.parse(text)?
-    let meta = mcp.request_meta(msg)?
-    mcp.check_version(meta.version)?
-    mcp.handle_modern(mcp.conformance.server(), 0, msg, meta)
+priv fn modern(text: str) -> mcpx.ModernReply needs { mcpx.Features } fails { jsonrpc.RpcError } {
+    let msg = mcpx.parse(text)?
+    let meta = mcpx.request_meta(msg)?
+    mcpx.check_version(meta.version)?
+    mcpx.handle_modern(mcpx.conformance.server(), 0, msg, meta)
 }
 
-priv fn result_of_modern(text: str) -> std.json.Value needs { mcp.Features } fails { mcp.RpcError, std.json.Bad, NotFound } {
+priv fn result_of_modern(text: str) -> std.json.Value needs { mcpx.Features } fails { jsonrpc.RpcError, std.json.Bad, NotFound } {
     std.json.Value.parse(modern(text)?.body)?.get("result")?
 }
 
 test "modern: era detection" {
-    let discover = mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\"}")?
-    assert mcp.is_modern(discover, "")
-    let with_meta = mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{${META}}}")?
-    assert mcp.is_modern(with_meta, "")
-    let legacy = mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")?
-    assert !mcp.is_modern(legacy, "2025-11-25")
-    assert mcp.is_modern(legacy, "2026-07-28")
+    let discover = mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\"}")?
+    assert mcpx.is_modern(discover, "")
+    let with_meta = mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{${META}}}")?
+    assert mcpx.is_modern(with_meta, "")
+    let legacy = mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")?
+    assert !mcpx.is_modern(legacy, "2025-11-25")
+    assert mcpx.is_modern(legacy, "2026-07-28")
 }
 
 test "modern: _meta must name the version and the client's capabilities" {
-    let none = mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{}}")?
-    assert (try mcp.request_meta(none)) is .Err(mcp.RpcError { code: -32602, .. })
-    let no_caps = mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}}}")?
-    assert (try mcp.request_meta(no_caps)) is .Err(mcp.RpcError { code: -32602, .. })
-    let r = try mcp.check_version("v999")
+    let none = mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{}}")?
+    assert (try mcpx.request_meta(none)) is .Err(jsonrpc.RpcError { code: -32602, .. })
+    let no_caps = mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}}}")?
+    assert (try mcpx.request_meta(no_caps)) is .Err(jsonrpc.RpcError { code: -32602, .. })
+    let r = try mcpx.check_version("v999")
     let .Err(e) = r else { return assert false }
     assert e.code == -32022
-    assert e.data == "{\"supported\":[\"2026-07-28\"],\"requested\":\"v999\"}"
+    assert e.data == .Some("{\"supported\":[\"2026-07-28\"],\"requested\":\"v999\"}")
 }
 
 test "modern: discover, envelopes and caching hints" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let d = result_of_modern("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{${META}}}")?
         assert d.get("supportedVersions")?.at(0)?.as_str() == .Some("2026-07-28")
         assert d.get("resultType")?.as_str() == .Some("complete")
@@ -50,17 +50,17 @@ test "modern: discover, envelopes and caching hints" {
 }
 
 test "modern: removed and unknown methods are 404 / -32601" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         for m in ["initialize", "ping", "logging/setLevel", "resources/subscribe", "nope/nope"] {
             let r = modern("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"${m}\",\"params\":{${META}}}")?
             assert r.status == 404
-            assert r.body.contains("\"id\":7,\"error\":{\"code\":-32601")
+            assert r.body.contains("\"error\":{\"code\":-32601")
         }
     }
 }
 
 test "modern: a missing resource is -32602 with its URI" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let r = modern("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/read\",\"params\":{\"uri\":\"test://nope\",${META}}}")?
         assert r.body.contains("\"code\":-32602")
         assert r.body.contains("\"data\":{\"uri\":\"test://nope\"}")
@@ -68,7 +68,7 @@ test "modern: a missing resource is -32602 with its URI" {
 }
 
 test "modern: input the client didn't declare is -32021 with HTTP 400" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let r = modern("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"test_missing_capability\",${META}}}")?
         assert r.status == 400
         assert r.body.contains("\"code\":-32021")
@@ -77,7 +77,7 @@ test "modern: input the client didn't declare is -32021 with HTTP 400" {
 }
 
 test "modern: MRTR asks, then answers on the retry with the signed state" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let meta = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{\"elicitation\":{}}}"
         let first = result_of_modern("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"test_input_required_result_request_state\",${meta}}}")?
         assert first.get("resultType")?.as_str() == .Some("input_required")
@@ -92,12 +92,12 @@ test "modern: MRTR asks, then answers on the retry with the signed state" {
 }
 
 test "modern: logs only with a requested level, filtered by it" {
-    provide { std.sys.Host, mcp.Sessions.Memory } {
-        let stream = mcp.Sessions.open_stream("", .Detached)
-        mcp.log(mcp.Ctx { session: "", stream, modern: true }, .Error, "dropped")
-        mcp.log(mcp.Ctx { session: "", stream, modern: true, log_level: "warning" }, .Info, "filtered")
-        mcp.log(mcp.Ctx { session: "", stream, modern: true, log_level: "warning" }, .Error, "kept")
-        let b = mcp.Sessions.backlog(stream, 0)
+    provide { std.sys.Host, mcpx.Sessions.Memory } {
+        let stream = mcpx.Sessions.open_stream("", .Detached)
+        mcpx.log(mcpx.Ctx { session: "", stream, modern: true }, .Error, "dropped")
+        mcpx.log(mcpx.Ctx { session: "", stream, modern: true, log_level: "warning" }, .Info, "filtered")
+        mcpx.log(mcpx.Ctx { session: "", stream, modern: true, log_level: "warning" }, .Error, "kept")
+        let b = mcpx.Sessions.backlog(stream, 0)
         assert b.events.len() == 1
         assert b.events[0].1.contains("\"data\":\"kept\"")
     }
@@ -105,25 +105,25 @@ test "modern: logs only with a requested level, filtered by it" {
 
 test "modern: request state signing" {
     let key = [7u8; 32]
-    let signed = mcp.sign_state(key, "round-1")
-    assert mcp.verify_state(key, signed) == .Some("round-1")
-    assert mcp.verify_state([8u8; 32], signed) == .None
-    assert mcp.verify_state(key, "cm91bmQtMQ.AAAA") == .None
-    assert mcp.verify_state(key, "garbage") == .None
+    let signed = mcpx.sign_state(key, "round-1")
+    assert mcpx.verify_state(key, signed) == .Some("round-1")
+    assert mcpx.verify_state([8u8; 32], signed) == .None
+    assert mcpx.verify_state(key, "cm91bmQtMQ.AAAA") == .None
+    assert mcpx.verify_state(key, "garbage") == .None
 }
 
 test "modern: header value encoding" {
-    assert mcp.decode_header_value("us-west1") == .Some("us-west1")
-    assert mcp.decode_header_value("=?base64?SGVsbG8sIOS4lueVjA==?=") == .Some("Hello, 世界")
-    assert mcp.decode_header_value("=?base64?!!!?=") == .None
-    assert mcp.encode_header_value("us-west1") == "us-west1"
-    assert mcp.encode_header_value("Hello, 世界") == "=?base64?SGVsbG8sIOS4lueVjA==?="
-    assert mcp.encode_header_value(" padded ") == "=?base64?IHBhZGRlZCA=?="
+    assert mcpx.decode_header_value("us-west1") == .Some("us-west1")
+    assert mcpx.decode_header_value("=?base64?SGVsbG8sIOS4lueVjA==?=") == .Some("Hello, 世界")
+    assert mcpx.decode_header_value("=?base64?!!!?=") == .None
+    assert mcpx.encode_header_value("us-west1") == "us-west1"
+    assert mcpx.encode_header_value("Hello, 世界") == "=?base64?SGVsbG8sIOS4lueVjA==?="
+    assert mcpx.encode_header_value(" padded ") == "=?base64?IHBhZGRlZCA=?="
 }
 
 test "modern: x-mcp-header annotations are found along properties" {
     let schema = std.json.Value.parse("{\"type\":\"object\",\"properties\":{\"region\":{\"type\":\"string\",\"x-mcp-header\":\"Region\"},\"nested\":{\"type\":\"object\",\"properties\":{\"tenant\":{\"type\":\"string\",\"x-mcp-header\":\"Tenant\"}}}}}")?
-    let found = mcp.header_params(schema)
+    let found = mcpx.header_params(schema)
     assert found.len() == 2
     assert found[0].0 == ["region"]
     assert found[0].1 == "Region"
@@ -131,17 +131,17 @@ test "modern: x-mcp-header annotations are found along properties" {
 }
 
 test "modern: a listen stream is acknowledged first and gets only what it asked for" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
-        let stream = mcp.Sessions.open_stream("", .Detached)
-        let caps = std.json.Value.parse(mcp.capabilities(mcp.conformance.server()))?
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
+        let stream = mcpx.Sessions.open_stream("", .Detached)
+        let caps = std.json.Value.parse(mcpx.capabilities(mcpx.conformance.server()))?
         let asked = std.json.Value.parse("{\"promptsListChanged\":true,\"resourceSubscriptions\":[\"test://watched-resource\"]}")?
-        let filter = mcp.agreed_filter(mcp.conformance.server(), asked, caps)
-        assert mcp.filter_json(filter) == "{\"promptsListChanged\":true,\"resourceSubscriptions\":[\"test://watched-resource\"]}"
-        mcp.Sessions.add_listener(stream, "9", filter)
-        mcp.notify_change(.ToolsList)
-        mcp.notify_change(.PromptsList)
-        mcp.resource_updated("test://watched-resource")
-        let events = mcp.Sessions.backlog(stream, 0).events
+        let filter = mcpx.agreed_filter(mcpx.conformance.server(), asked, caps)
+        assert mcpx.filter_json(filter) == "{\"promptsListChanged\":true,\"resourceSubscriptions\":[\"test://watched-resource\"]}"
+        mcpx.Sessions.add_listener(stream, "9", filter)
+        mcpx.notify_change(.ToolsList)
+        mcpx.notify_change(.PromptsList)
+        mcpx.resource_updated("test://watched-resource")
+        let events = mcpx.Sessions.backlog(stream, 0).events
         assert events.len() == 2
         assert events[0].1 == "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/prompts/list_changed\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":9}}}"
         assert events[1].1 == "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/resources/updated\",\"params\":{\"uri\":\"test://watched-resource\",\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":9}}}"
@@ -149,13 +149,13 @@ test "modern: a listen stream is acknowledged first and gets only what it asked 
 }
 
 test "legacy: a cancelled request gets no response" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
-        mcp.Sessions.open("s")
-        let _ = mcp.handle(mcp.conformance.server(), "s", 0, mcp.parse("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":11}}")?)
-        let reply = mcp.handle(mcp.conformance.server(), "s", 0, mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"test_simple_text\"}}")?)
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
+        mcpx.Sessions.open("s")
+        let _ = mcpx.handle(mcpx.conformance.server(), "s", 0, mcpx.parse("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":11}}")?)
+        let reply = mcpx.handle(mcpx.conformance.server(), "s", 0, mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"test_simple_text\"}}")?)
         assert reply == ""
-        let next = mcp.handle(mcp.conformance.server(), "s", 0, mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"ping\"}")?)
-        assert next == "{\"jsonrpc\":\"2.0\",\"id\":11,\"result\":{}}"
+        let next = mcpx.handle(mcpx.conformance.server(), "s", 0, mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"ping\"}")?)
+        assert next == "{\"jsonrpc\":\"2.0\",\"result\":{},\"id\":11}"
     }
 }
 
@@ -163,18 +163,18 @@ const TASK_META: str = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\
 
 /// Answers a request from a client that declared the Tasks extension, with the id of the task
 /// the request became (or `""`).
-priv fn task_call(id: u64, method: str, params: str) -> (mcp.ModernReply, str) needs { mcp.Features } fails { mcp.RpcError } {
-    let msg = mcp.parse("{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"${method}\",\"params\":{${params}${TASK_META}}}")?
-    let meta = mcp.request_meta(msg)?
-    let stream = mcp.Sessions.open_stream("", .Detached)
-    let reply = mcp.handle_modern(mcp.conformance.server(), stream, msg, meta)
-    let task = mcp.Sessions.stream_task(stream)
-    mcp.Sessions.drop_stream(stream)
+priv fn task_call(id: u64, method: str, params: str) -> (mcpx.ModernReply, str) needs { mcpx.Features } fails { jsonrpc.RpcError } {
+    let msg = mcpx.parse("{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"${method}\",\"params\":{${params}${TASK_META}}}")?
+    let meta = mcpx.request_meta(msg)?
+    let stream = mcpx.Sessions.open_stream("", .Detached)
+    let reply = mcpx.handle_modern(mcpx.conformance.server(), stream, msg, meta)
+    let task = mcpx.Sessions.stream_task(stream)
+    mcpx.Sessions.drop_stream(stream)
     (reply, task)
 }
 
 test "tasks: a task-augmented call answers early, then tasks/get has its result" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         // The CreateTaskResult went to the stream's sink, so there's nothing left to answer.
         let (started, id) = task_call(1, "tools/call", "\"name\":\"slow_compute\",\"arguments\":{\"seconds\":0},")?
         assert started.status == 0
@@ -188,7 +188,7 @@ test "tasks: a task-augmented call answers early, then tasks/get has its result"
 }
 
 test "tasks: a tool that requires a task refuses a client without the extension" {
-    provide { std.sys.Host, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         let r = modern("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"failing_job\",${META}}}")?
         assert r.status == 400
         assert r.body.contains("\"code\":-32021")

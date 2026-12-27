@@ -5,10 +5,10 @@
 ///
 /// Nothing is read ahead of need: listing reads no file, and loading a skill reads its
 /// `SKILL.md` alone.
-namespace mcp
+namespace mcpx
 
 /// One file of a listed skill, as its entry describes it.
-pub struct mcp.SkillFileRef {
+pub struct mcpx.SkillFileRef {
     pub uri: str
     /// `sha256:` and 64 lowercase hex digits.
     pub digest: str
@@ -16,41 +16,41 @@ pub struct mcp.SkillFileRef {
 }
 
 /// A server's entry for one skill.
-pub struct mcp.SkillEntry {
+pub struct mcpx.SkillEntry {
     /// The URI of its `SKILL.md`.
     pub uri: str
     /// Its `SKILL.md` frontmatter, as a JSON object.
     pub frontmatter: std.json.Value
     /// Its files, or `None` when the server marks it `"dynamic"` (no digests to check).
-    pub files: Option<Vec<mcp.SkillFileRef>>
+    pub files: Option<Vec<mcpx.SkillFileRef>>
 }
 
 /// The skill's name (its frontmatter `name`).
-pub fn mcp.SkillEntry.name(e: mcp.SkillEntry) -> str {
+pub fn mcpx.SkillEntry.name(e: mcpx.SkillEntry) -> str {
     (e.frontmatter.get_view("name") ?? std.json.Value.Null).as_str() ?? ""
 }
 
 /// The skill's description (its frontmatter `description`).
-pub fn mcp.SkillEntry.description(e: mcp.SkillEntry) -> str {
+pub fn mcpx.SkillEntry.description(e: mcpx.SkillEntry) -> str {
     (e.frontmatter.get_view("description") ?? std.json.Value.Null).as_str() ?? ""
 }
 
 /// The skill's `resources/directory/read` support, from the server's declaration: `None` when
 /// it doesn't offer the extension.
-pub fn mcp.Client.skills_directory_read(c: mcp.Client) -> Option<bool> {
+pub fn mcpx.Client.skills_directory_read(c: mcpx.Client) -> Option<bool> {
     let caps = std.json.Value.parse(c.capabilities) ?? return .None
-    let ext = (caps.get_view("extensions") ?? return .None).get_view(mcp.SKILLS_EXTENSION) ?? return .None
+    let ext = (caps.get_view("extensions") ?? return .None).get_view(mcpx.SKILLS_EXTENSION) ?? return .None
     .Some((ext.get_view("directoryRead") ?? std.json.Value.Null).as_bool() ?? false)
 }
 
 /// Whether the server offers the Skills extension.
-pub fn mcp.Client.has_skills(c: mcp.Client) -> bool { c.skills_directory_read().is_some() }
+pub fn mcpx.Client.has_skills(c: mcpx.Client) -> bool { c.skills_directory_read().is_some() }
 
 /// Every skill the server lists, across pages. Leaves out (with a warning on standard error)
 /// an entry that breaks the extension's rules.
-pub fn mcp.Client.list_skills(mut c: mcp.Client) -> Vec<mcp.SkillEntry> needs { mcp.ClientIo } fails { mcp.ClientError } {
-    if !c.has_skills() { fail mcp.ClientError.Protocol { detail: "the server doesn't offer ${mcp.SKILLS_EXTENSION}" } }
-    let out: Vec<mcp.SkillEntry> = []
+pub fn mcpx.Client.list_skills(mut c: mcpx.Client) -> Vec<mcpx.SkillEntry> needs { mcpx.ClientIo } fails { mcpx.ClientError } {
+    if !c.has_skills() { fail mcpx.ClientError.Protocol { detail: "the server doesn't offer ${mcpx.SKILLS_EXTENSION}" } }
+    let out: Vec<mcpx.SkillEntry> = []
     let cursor = ""
     loop {
         let params = if cursor.is_empty() { "{}" } else { "{\"cursor\":${std.json.encode(cursor)}}" }
@@ -58,7 +58,7 @@ pub fn mcp.Client.list_skills(mut c: mcp.Client) -> Vec<mcp.SkillEntry> needs { 
         let items = result.get_view("skills") ?? std.json.Value.Null
         for i in 0..items.len() {
             let v = items.at_view(i) ?? continue
-            let entry = try mcp.skill_entry_of(v)
+            let entry = try mcpx.skill_entry_of(v)
             match entry {
                 .Ok(e) => out.push(e),
                 .Err(e) => warn("leaving out a skill: ${e.detail}"),
@@ -70,46 +70,46 @@ pub fn mcp.Client.list_skills(mut c: mcp.Client) -> Vec<mcp.SkillEntry> needs { 
 }
 
 /// The entry of the skill whose `SKILL.md` is `uri`.
-pub fn mcp.Client.get_skill(mut c: mcp.Client, uri: str) -> mcp.SkillEntry needs { mcp.ClientIo } fails { mcp.ClientError } {
-    if !c.has_skills() { fail mcp.ClientError.Protocol { detail: "the server doesn't offer ${mcp.SKILLS_EXTENSION}" } }
+pub fn mcpx.Client.get_skill(mut c: mcpx.Client, uri: str) -> mcpx.SkillEntry needs { mcpx.ClientIo } fails { mcpx.ClientError } {
+    if !c.has_skills() { fail mcpx.ClientError.Protocol { detail: "the server doesn't offer ${mcpx.SKILLS_EXTENSION}" } }
     let result = c.request("skills/get", "{\"uri\":${std.json.encode(uri)}}")?
-    let v = result.get("skill") ?? fail mcp.ClientError.Protocol { detail: "skills/get result has no skill" }
-    let e = mcp.skill_entry_of(v) catch {
-        mcp.SkillEntryError { detail } => fail mcp.ClientError.Protocol { detail: "skills/get: ${detail}" },
+    let v = result.get("skill") ?? fail mcpx.ClientError.Protocol { detail: "skills/get result has no skill" }
+    let e = mcpx.skill_entry_of(v) catch {
+        mcpx.SkillEntryError { detail } => fail mcpx.ClientError.Protocol { detail: "skills/get: ${detail}" },
     }
-    if e.uri != uri { fail mcp.ClientError.Protocol { detail: "skills/get answered for ${e.uri}, not ${uri}" } }
+    if e.uri != uri { fail mcpx.ClientError.Protocol { detail: "skills/get answered for ${e.uri}, not ${uri}" } }
     e
 }
 
 /// Loads a skill: reads its `SKILL.md` and answers its text once it checks out against `entry`.
 /// Fails `Verification` when it doesn't, and then the content must not be used.
-pub fn mcp.Client.load_skill(mut c: mcp.Client, entry: mcp.SkillEntry) -> str needs { mcp.ClientIo } fails { mcp.ClientError } {
+pub fn mcpx.Client.load_skill(mut c: mcpx.Client, entry: mcpx.SkillEntry) -> str needs { mcpx.ClientIo } fails { mcpx.ClientError } {
     let bytes = c.read_verified(entry, entry.uri)?
     let text = std.text.from_utf8(bytes) catch {
-        std.Malformed { .. } => fail mcp.ClientError.Verification { uri: entry.uri.clone(), detail: "SKILL.md is not UTF-8" },
+        std.Malformed { .. } => fail mcpx.ClientError.Verification { uri: entry.uri.clone(), detail: "SKILL.md is not UTF-8" },
     }
-    let fm = mcp.skill_frontmatter(text) catch {
-        mcp.SkillError { message } => fail mcp.ClientError.Verification { uri: entry.uri.clone(), detail: "SKILL.md: ${message}" },
+    let fm = mcpx.skill_frontmatter(text) catch {
+        mcpx.SkillError { message } => fail mcpx.ClientError.Verification { uri: entry.uri.clone(), detail: "SKILL.md: ${message}" },
     }
     let parsed = std.json.Value.parse(fm) catch {
-        std.json.Bad { .. } => fail mcp.ClientError.Verification { uri: entry.uri.clone(), detail: "SKILL.md frontmatter doesn't convert to JSON" },
+        std.json.Bad { .. } => fail mcpx.ClientError.Verification { uri: entry.uri.clone(), detail: "SKILL.md frontmatter doesn't convert to JSON" },
     }
-    if !mcp.json_same(parsed, entry.frontmatter) {
-        fail mcp.ClientError.Verification { uri: entry.uri.clone(), detail: "SKILL.md frontmatter differs from the entry's" }
+    if !mcpx.json_same(parsed, entry.frontmatter) {
+        fail mcpx.ClientError.Verification { uri: entry.uri.clone(), detail: "SKILL.md frontmatter differs from the entry's" }
     }
     text
 }
 
 /// Reads file `uri` of a loaded skill, checked against `entry`: a file the entry doesn't list
 /// is refused without being read.
-pub fn mcp.Client.read_skill_file(mut c: mcp.Client, entry: mcp.SkillEntry, uri: str) -> Vec<u8> needs { mcp.ClientIo } fails { mcp.ClientError } {
+pub fn mcpx.Client.read_skill_file(mut c: mcpx.Client, entry: mcpx.SkillEntry, uri: str) -> Vec<u8> needs { mcpx.ClientIo } fails { mcpx.ClientError } {
     c.read_verified(entry, uri)?
 }
 
 /// The direct children of directory `uri` (each a resource; subdirectories have `mimeType`
 /// `inode/directory`), across pages. Only for a server that declares `directoryRead`.
-pub fn mcp.Client.read_directory(mut c: mcp.Client, uri: str) -> Vec<std.json.Value> needs { mcp.ClientIo } fails { mcp.ClientError } {
-    if c.skills_directory_read() != .Some(true) { fail mcp.ClientError.Protocol { detail: "the server doesn't declare directoryRead" } }
+pub fn mcpx.Client.read_directory(mut c: mcpx.Client, uri: str) -> Vec<std.json.Value> needs { mcpx.ClientIo } fails { mcpx.ClientError } {
+    if c.skills_directory_read() != .Some(true) { fail mcpx.ClientError.Protocol { detail: "the server doesn't declare directoryRead" } }
     let out: Vec<std.json.Value> = []
     let cursor = ""
     loop {
@@ -125,78 +125,78 @@ pub fn mcp.Client.read_directory(mut c: mcp.Client, uri: str) -> Vec<std.json.Va
 }
 
 /// Reads `uri` and checks it against its listing in `entry`.
-priv fn mcp.Client.read_verified(mut c: mcp.Client, entry: mcp.SkillEntry, uri: str) -> Vec<u8> needs { mcp.ClientIo } fails { mcp.ClientError } {
-    let listed: Option<mcp.SkillFileRef> = match entry.files {
+priv fn mcpx.Client.read_verified(mut c: mcpx.Client, entry: mcpx.SkillEntry, uri: str) -> Vec<u8> needs { mcpx.ClientIo } fails { mcpx.ClientError } {
+    let listed: Option<mcpx.SkillFileRef> = match entry.files {
         .Some(files) => {
             let found = for f in files {
                 if f.uri == uri { break .Some(f.clone()) }
             } else { .None }
-            if found.is_none() { fail mcp.ClientError.Verification { uri: uri.clone(), detail: "the skill's entry doesn't list it" } }
+            if found.is_none() { fail mcpx.ClientError.Verification { uri: uri.clone(), detail: "the skill's entry doesn't list it" } }
             found
         },
         // A dynamic skill offers nothing to check against.
         .None => .None,
     }
     let contents = c.read_resource(uri)?
-    let first = contents.get_cloned(0) ?? fail mcp.ClientError.Protocol { detail: "resources/read of ${uri} returned no contents" }
+    let first = contents.get_cloned(0) ?? fail mcpx.ClientError.Protocol { detail: "resources/read of ${uri} returned no contents" }
     let bytes = match (first.text, first.blob) {
         (.Some(t), _) => std.bytes.of_str(t),
         (.None, .Some(b)) => std.enc.base64_decode_vec(std.bytes.of_str(b).view_of(), .Standard) catch {
-            _ => fail mcp.ClientError.Protocol { detail: "resources/read of ${uri} has a blob that isn't base64" },
+            _ => fail mcpx.ClientError.Protocol { detail: "resources/read of ${uri} has a blob that isn't base64" },
         },
-        _ => fail mcp.ClientError.Protocol { detail: "resources/read of ${uri} has neither text nor blob" },
+        _ => fail mcpx.ClientError.Protocol { detail: "resources/read of ${uri} has neither text nor blob" },
     }
     if listed is .Some(f) {
-        if bytes.len() != f.size { fail mcp.ClientError.Verification { uri: uri.clone(), detail: "it is ${bytes.len()} bytes; its entry says ${f.size}" } }
+        if bytes.len() != f.size { fail mcpx.ClientError.Verification { uri: uri.clone(), detail: "it is ${bytes.len()} bytes; its entry says ${f.size}" } }
         let digest = "sha256:${std.enc.hex_32(std.crypto.sha256(bytes))}"
-        if digest != f.digest { fail mcp.ClientError.Verification { uri: uri.clone(), detail: "its digest is ${digest}; its entry says ${f.digest}" } }
+        if digest != f.digest { fail mcpx.ClientError.Verification { uri: uri.clone(), detail: "its digest is ${digest}; its entry says ${f.digest}" } }
     }
     bytes
 }
 
 /// Why a server's skill entry was refused.
-pub struct mcp.SkillEntryError {
+pub struct mcpx.SkillEntryError {
     pub detail: str
 }
 
 /// A skill entry from the server, checked against the extension's rules.
-pub fn mcp.skill_entry_of(v: std.json.Value) -> mcp.SkillEntry fails { mcp.SkillEntryError } {
-    let uri = (v.get_view("uri") ?? std.json.Value.Null).as_str() ?? fail mcp.SkillEntryError { detail: "an entry has no uri" }
-    if !uri.ends_with("/SKILL.md") { fail mcp.SkillEntryError { detail: "${uri} doesn't name a SKILL.md" } }
-    let fm = v.get("frontmatter") ?? fail mcp.SkillEntryError { detail: "${uri} has no frontmatter" }
-    if !fm.is_object() { fail mcp.SkillEntryError { detail: "${uri}: frontmatter is not an object" } }
+pub fn mcpx.skill_entry_of(v: std.json.Value) -> mcpx.SkillEntry fails { mcpx.SkillEntryError } {
+    let uri = (v.get_view("uri") ?? std.json.Value.Null).as_str() ?? fail mcpx.SkillEntryError { detail: "an entry has no uri" }
+    if !uri.ends_with("/SKILL.md") { fail mcpx.SkillEntryError { detail: "${uri} doesn't name a SKILL.md" } }
+    let fm = v.get("frontmatter") ?? fail mcpx.SkillEntryError { detail: "${uri} has no frontmatter" }
+    if !fm.is_object() { fail mcpx.SkillEntryError { detail: "${uri}: frontmatter is not an object" } }
     let name = (fm.get_view("name") ?? std.json.Value.Null).as_str() ?? ""
     let description = (fm.get_view("description") ?? std.json.Value.Null).as_str() ?? ""
-    if name.is_empty() || description.is_empty() { fail mcp.SkillEntryError { detail: "${uri}: frontmatter needs a name and a description" } }
+    if name.is_empty() || description.is_empty() { fail mcpx.SkillEntryError { detail: "${uri}: frontmatter needs a name and a description" } }
     let root = uri[0..uri.len() - "/SKILL.md".len()].clone()
-    if last_segment(root) != name { fail mcp.SkillEntryError { detail: "${uri}: the last path segment isn't the name ${name}" } }
-    let resources = v.get_view("resources") ?? fail mcp.SkillEntryError { detail: "${uri} has no resources" }
+    if last_segment(root) != name { fail mcpx.SkillEntryError { detail: "${uri}: the last path segment isn't the name ${name}" } }
+    let resources = v.get_view("resources") ?? fail mcpx.SkillEntryError { detail: "${uri} has no resources" }
     if resources.as_str() == .Some("dynamic") {
-        return mcp.SkillEntry { uri: uri.clone(), frontmatter: fm, files: .None }
+        return mcpx.SkillEntry { uri: uri.clone(), frontmatter: fm, files: .None }
     }
-    if !resources.is_array() { fail mcp.SkillEntryError { detail: "${uri}: resources is neither an array nor \"dynamic\"" } }
-    if resources.len() > mcp.SKILL_MAX_FILES { fail mcp.SkillEntryError { detail: "${uri} lists more than ${mcp.SKILL_MAX_FILES} files" } }
-    let files: Vec<mcp.SkillFileRef> = []
+    if !resources.is_array() { fail mcpx.SkillEntryError { detail: "${uri}: resources is neither an array nor \"dynamic\"" } }
+    if resources.len() > mcpx.SKILL_MAX_FILES { fail mcpx.SkillEntryError { detail: "${uri} lists more than ${mcpx.SKILL_MAX_FILES} files" } }
+    let files: Vec<mcpx.SkillFileRef> = []
     let seen: Set<str> = Set.new()
     let total: u64 = 0
     for i in 0..resources.len() {
         let r = resources.at_view(i) ?? continue
-        let file = (r.get_view("uri") ?? std.json.Value.Null).as_str() ?? fail mcp.SkillEntryError { detail: "${uri}: a file has no uri" }
-        if file != uri && !file.starts_with("${root}/") { fail mcp.SkillEntryError { detail: "${uri}: ${file} is outside the skill" } }
-        if file.contains("/../") || file.contains("/./") { fail mcp.SkillEntryError { detail: "${uri}: ${file} has a . or .. segment" } }
-        if !seen.insert(file.clone()) { fail mcp.SkillEntryError { detail: "${uri}: ${file} is listed twice" } }
+        let file = (r.get_view("uri") ?? std.json.Value.Null).as_str() ?? fail mcpx.SkillEntryError { detail: "${uri}: a file has no uri" }
+        if file != uri && !file.starts_with("${root}/") { fail mcpx.SkillEntryError { detail: "${uri}: ${file} is outside the skill" } }
+        if file.contains("/../") || file.contains("/./") { fail mcpx.SkillEntryError { detail: "${uri}: ${file} has a . or .. segment" } }
+        if !seen.insert(file.clone()) { fail mcpx.SkillEntryError { detail: "${uri}: ${file} is listed twice" } }
         let digest = (r.get_view("digest") ?? std.json.Value.Null).as_str() ?? ""
-        if !mcp.valid_digest(digest) { fail mcp.SkillEntryError { detail: "${uri}: ${file} has no valid sha256 digest" } }
-        let size = (r.get_view("size") ?? std.json.Value.Null).as_u64() ?? fail mcp.SkillEntryError { detail: "${uri}: ${file} has no size" }
+        if !mcpx.valid_digest(digest) { fail mcpx.SkillEntryError { detail: "${uri}: ${file} has no valid sha256 digest" } }
+        let size = (r.get_view("size") ?? std.json.Value.Null).as_u64() ?? fail mcpx.SkillEntryError { detail: "${uri}: ${file} has no size" }
         total += size
-        files.push(mcp.SkillFileRef { uri: file.clone(), digest: digest.clone(), size })
+        files.push(mcpx.SkillFileRef { uri: file.clone(), digest: digest.clone(), size })
     }
-    if !seen.contains(uri) { fail mcp.SkillEntryError { detail: "${uri}: resources doesn't list the SKILL.md" } }
-    if total > mcp.SKILL_MAX_BYTES { fail mcp.SkillEntryError { detail: "${uri} holds more than ${mcp.SKILL_MAX_BYTES} bytes" } }
-    mcp.SkillEntry { uri: uri.clone(), frontmatter: fm, files: .Some(files) }
+    if !seen.contains(uri) { fail mcpx.SkillEntryError { detail: "${uri}: resources doesn't list the SKILL.md" } }
+    if total > mcpx.SKILL_MAX_BYTES { fail mcpx.SkillEntryError { detail: "${uri} holds more than ${mcpx.SKILL_MAX_BYTES} bytes" } }
+    mcpx.SkillEntry { uri: uri.clone(), frontmatter: fm, files: .Some(files) }
 }
 
-priv fn mcp.valid_digest(d: str) -> bool {
+priv fn mcpx.valid_digest(d: str) -> bool {
     if d.len() != 71 || !d.starts_with("sha256:") { return false }
     for i in 7..d.len() {
         let b = d.byte(i)
@@ -206,14 +206,14 @@ priv fn mcp.valid_digest(d: str) -> bool {
 }
 
 /// Whether two JSON values are the same, member order aside.
-pub fn mcp.json_same(a: std.json.Value, b: std.json.Value) -> bool {
+pub fn mcpx.json_same(a: std.json.Value, b: std.json.Value) -> bool {
     if a.is_object() && b.is_object() {
         let std.json.Value.Object { keys, values } = a else { return false }
         let std.json.Value.Object { keys: bkeys, .. } = b else { return false }
         if keys.len() != bkeys.len() { return false }
         for i in 0..keys.len() {
             let other = b.get_view(keys.get(i)) ?? return false
-            if !mcp.json_same(values.get(i), other) { return false }
+            if !mcpx.json_same(values.get(i), other) { return false }
         }
         return true
     }
@@ -222,7 +222,7 @@ pub fn mcp.json_same(a: std.json.Value, b: std.json.Value) -> bool {
         for i in 0..a.len() {
             let x = a.at_view(i) ?? return false
             let y = b.at_view(i) ?? return false
-            if !mcp.json_same(x, y) { return false }
+            if !mcpx.json_same(x, y) { return false }
         }
         return true
     }

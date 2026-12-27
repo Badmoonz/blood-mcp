@@ -3,12 +3,12 @@
 /// `Last-Event-ID` gets what it missed. Server-to-client requests (`sampling/createMessage`,
 /// `elicitation/create`) go out on the stream of the request that made them; the client's
 /// response comes back through `deliver`.
-namespace mcp
+namespace mcpx
 
 /// Where a stream's messages are written as they're emitted. The HTTP sinks write to the
 /// stream's outbox, which the transport sends (`take_out`).
 @derive(Copy, Eq, std.Show)
-pub enum mcp.Sink {
+pub enum mcpx.Sink {
     /// Nowhere yet: messages wait in the stream until a client reads them.
     Detached
     /// An SSE response, its events carrying ids for `Last-Event-ID` (2025-11-25).
@@ -21,13 +21,13 @@ pub enum mcp.Sink {
     Stdout
 }
 
-/// The most bytes `mcp.Sessions.take_out` answers with. pkg/http closes a stream that gives it
+/// The most bytes `mcpx.Sessions.take_out` answers with. pkg/http closes a stream that gives it
 /// more than 262,144 bytes at once.
-pub const mcp.MAX_OUT: u64 = 65_536
+pub const mcpx.MAX_OUT: u64 = 65_536
 
 /// What the transport sends next on a stream: text that was waiting, and whether the response
 /// ends once it's sent.
-pub struct mcp.StreamOut {
+pub struct mcpx.StreamOut {
     pub text: str = ""
     pub end: bool = false
     /// Whether the stream exists.
@@ -35,7 +35,7 @@ pub struct mcp.StreamOut {
 }
 
 /// The answer a request's stream got: a status and a JSON body, once there is one.
-pub struct mcp.Answer {
+pub struct mcpx.Answer {
     pub status: u16
     pub body: str
 }
@@ -43,7 +43,7 @@ pub struct mcp.Answer {
 priv struct SessionState {
     log_level: mcp.LogLevel = .Debug
     client_caps: str = "{}"
-    protocol: str = mcp.PROTOCOL_VERSION
+    protocol: str = "2025-11-25"
     subscriptions: Vec<str> = []
     next_request: u64 = 0
     standalone: u64 = 0
@@ -56,7 +56,7 @@ priv struct SessionState {
 
 priv struct StreamState {
     session: str
-    sink: mcp.Sink
+    sink: mcpx.Sink
     events: Vec<str> = []
     done: bool = false
     replied: bool = false
@@ -73,14 +73,14 @@ priv struct StreamState {
     ping_ns: u64 = 0
     sent_ns: u64 = 0
     /// The request's answer, for a transport that waits for it (`answer`).
-    answer: Option<mcp.Answer> = .None
+    answer: Option<mcpx.Answer> = .None
     /// One of the two holders of a waited-for stream let it go (`let_go`).
     let_go: bool = false
 }
 
 /// The notification types a `subscriptions/listen` stream opted in to.
 @derive(Eq, std.Show)
-pub struct mcp.ListenFilter {
+pub struct mcpx.ListenFilter {
     pub tools: bool = false
     pub prompts: bool = false
     pub resources: bool = false
@@ -91,7 +91,7 @@ pub struct mcp.ListenFilter {
 }
 
 /// A change the server tells listening clients about.
-pub enum mcp.Change {
+pub enum mcpx.Change {
     ToolsList
     PromptsList
     ResourcesList
@@ -102,12 +102,12 @@ pub enum mcp.Change {
 
 priv struct Listener {
     subscription_id: str
-    filter: mcp.ListenFilter
+    filter: mcpx.ListenFilter
 }
 
 /// A task of the Tasks extension (`io.modelcontextprotocol/tasks`).
 @derive(std.Show)
-pub struct mcp.TaskState {
+pub struct mcpx.TaskState {
     pub id: str
     /// `working`, `input_required`, `completed`, `failed` or `cancelled`.
     pub status: str = "working"
@@ -128,7 +128,7 @@ pub struct mcp.TaskState {
 }
 
 /// Whether `status` ends a task.
-pub fn mcp.terminal(status: str) -> bool {
+pub fn mcpx.terminal(status: str) -> bool {
     status == "completed" || status == "failed" || status == "cancelled"
 }
 
@@ -138,14 +138,14 @@ priv struct State {
     responses: Map<str, str> = Map.new()
     cancelled: Set<str> = Set.new()
     listeners: Map<u64, Listener> = Map.new()
-    tasks: Map<str, mcp.TaskState> = Map.new()
+    tasks: Map<str, mcpx.TaskState> = Map.new()
     stream_tasks: Map<u64, str> = Map.new()
     stream_principals: Map<u64, str> = Map.new()
     next_stream: u64 = 1
 }
 
 /// Events a reconnecting client hasn't seen, and whether the stream is finished.
-pub struct mcp.Backlog {
+pub struct mcpx.Backlog {
     /// `(sequence number, data)` pairs, oldest first.
     pub events: Vec<(u64, str)>
     pub done: bool
@@ -153,7 +153,7 @@ pub struct mcp.Backlog {
     pub known: bool
 }
 
-pub shareable service mcp.Sessions {
+pub shareable service mcpx.Sessions {
     fn open(session: str);
     /// Ends `session` and its streams. Answers whether it existed.
     fn close(session: str) -> bool;
@@ -174,7 +174,7 @@ pub shareable service mcp.Sessions {
     /// Sessions subscribed to `uri`.
     fn subscribers(uri: str) -> Vec<str>;
     /// A new stream for `session`, writing to `sink`.
-    fn open_stream(session: str, sink: mcp.Sink) -> u64;
+    fn open_stream(session: str, sink: mcpx.Sink) -> u64;
     /// Makes `stream` the session's standalone stream (an SSE GET without `Last-Event-ID`).
     fn set_standalone(session: str, stream: u64);
     /// The session's standalone stream, or `0`.
@@ -192,7 +192,7 @@ pub shareable service mcp.Sessions {
     /// Marks `stream` as finished: it will get no more messages.
     fn finish(stream: u64);
     /// Messages on `stream` after sequence number `after`.
-    fn backlog(stream: u64, after: u64) -> mcp.Backlog;
+    fn backlog(stream: u64, after: u64) -> mcpx.Backlog;
     /// Forgets `stream`.
     fn drop_stream(stream: u64);
     /// Whether `stream` has no sink (it was detached, or doesn't exist).
@@ -214,10 +214,10 @@ pub shareable service mcp.Sessions {
     /// Whether the client closed the connection a 2026-07-28 HTTP request's answer goes to,
     /// which cancels the request.
     fn peer_gone(stream: u64) -> bool;
-    /// Takes the next text to send on `stream`, at most `mcp.MAX_OUT` bytes of what's waiting (or
+    /// Takes the next text to send on `stream`, at most `mcpx.MAX_OUT` bytes of what's waiting (or
     /// a keep-alive comment when it's been quiet), and whether the response ends after it. The
     /// transport asks again for the rest.
-    fn take_out(stream: u64) -> mcp.StreamOut;
+    fn take_out(stream: u64) -> mcpx.StreamOut;
     /// Appends `text` to what's sent on `stream`, as is. Answers `false` when the client has
     /// gone or the stream doesn't exist.
     fn send_raw(stream: u64, text: str) -> bool;
@@ -233,7 +233,7 @@ pub shareable service mcp.Sessions {
     /// Records the answer to the request on `stream`, unless it already has one.
     fn set_answer(stream: u64, status: u16, body: str);
     /// The answer to the request on `stream`, once it has one.
-    fn answer(stream: u64) -> Option<mcp.Answer>;
+    fn answer(stream: u64) -> Option<mcpx.Answer>;
     /// Lets go of a stream both a waiting transport and its handler hold: the second call
     /// forgets it.
     fn let_go(stream: u64);
@@ -246,17 +246,17 @@ pub shareable service mcp.Sessions {
     fn state_key() -> [u8; 32];
     /// Makes `stream` a `subscriptions/listen` stream with `filter`, its notifications tagged with
     /// `subscription_id` (JSON text).
-    fn add_listener(stream: u64, subscription_id: str, filter: mcp.ListenFilter);
+    fn add_listener(stream: u64, subscription_id: str, filter: mcpx.ListenFilter);
     /// The listen streams that want `change`, with their subscription ids.
-    fn listeners_for(change: mcp.Change) -> Vec<(u64, str)>;
+    fn listeners_for(change: mcpx.Change) -> Vec<(u64, str)>;
     /// Every session's standalone stream (2025-11-25 sessions with an open `GET`).
     fn standalone_streams() -> Vec<u64>;
     /// The listen stream opened by the request with `subscription_id`, or `0`.
     fn listener_stream(subscription_id: str) -> u64;
     /// Stores a new task.
-    fn task_put(task: mcp.TaskState);
+    fn task_put(task: mcpx.TaskState);
     /// The task `id`, unless it doesn't exist or has expired.
-    fn task_get(id: str) -> Option<mcp.TaskState>;
+    fn task_get(id: str) -> Option<mcpx.TaskState>;
     /// Replaces the task `id` with what `f` makes of it, unless it's already over. Answers
     /// whether it changed.
     fn task_finish(id: str, status: str, result: str, error: str, message: str) -> bool;
@@ -276,9 +276,9 @@ pub shareable service mcp.Sessions {
 }
 
 /// Sessions in memory.
-pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Random, std.sys.Clock } {
+pub layer mcpx.Sessions.Memory: mcpx.Sessions needs { std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Random, std.sys.Clock } {
     let state: std.sync.Shared<std.sync.Mutex<State>> = std.sync.Shared.new_mutex<State>(State {})
-    let key: [u8; 32] = mcp.random_key()
+    let key: [u8; 32] = mcpx.random_key()
 
     fn open(session: str) {
         std.sync.Shared.with_mutex(state) { mut s => s.sessions.insert(session.clone(), SessionState {}) }
@@ -367,7 +367,7 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
             out
         }
     }
-    fn open_stream(session: str, sink: mcp.Sink) -> u64 {
+    fn open_stream(session: str, sink: mcpx.Sink) -> u64 {
         std.sync.Shared.with_mutex(state) { mut s =>
             let id = s.next_stream
             s.next_stream += 1
@@ -392,24 +392,24 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
     }
     fn emit(stream: u64, message: str) -> u64 {
         let (seq, sink) = std.sync.Shared.with_mutex(state) { mut s =>
-            let .Some(st) = s.streams.remove(stream) else { return (0u64, mcp.Sink.Detached) }
+            let .Some(st) = s.streams.remove(stream) else { return (0u64, mcpx.Sink.Detached) }
             st.events.push(message.clone())
             let seq = st.events.len()
             let sink = st.sink
             s.streams.insert(stream, st)
             // Lines on standard output must not interleave, so they're written under the lock.
-            if sink is .Stdout { let _ = mcp.write_sink(sink, stream, seq, message) }
+            if sink is .Stdout { let _ = mcpx.write_sink(sink, stream, seq, message) }
             (seq, sink)
         }
         if seq > 0 && (sink is .Sse | .Events) {
-            let frame = if sink is .Sse { mcp.sse_event(mcp.event_id(stream, seq), message) } else { "data: ${message}\n\n" }
-            std.sync.Shared.with_mutex(state) { mut s => let _ = mcp.queue_out(mut s, stream, frame) }
+            let frame = if sink is .Sse { mcpx.sse_event(mcpx.event_id(stream, seq), message) } else { "data: ${message}\n\n" }
+            std.sync.Shared.with_mutex(state) { mut s => let _ = mcpx.queue_out(mut s, stream, frame) }
         }
         seq
     }
     fn reply(stream: u64, message: str) -> bool {
         let sink = std.sync.Shared.with_mutex(state) { mut s =>
-            let .Some(st) = s.streams.remove(stream) else { return mcp.Sink.Detached }
+            let .Some(st) = s.streams.remove(stream) else { return mcpx.Sink.Detached }
             let sink = st.sink
             st.replied = true
             st.sink = .Detached
@@ -420,7 +420,7 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
             .Reply => {
                 std.sync.Shared.with_mutex(state) { mut s =>
                     if s.streams.remove(stream) is .Some(st) {
-                        if st.answer.is_none() { st.answer = .Some(mcp.Answer { status: 200, body: message.clone() }) }
+                        if st.answer.is_none() { st.answer = .Some(mcpx.Answer { status: 200, body: message.clone() }) }
                         s.streams.insert(stream, st)
                     }
                 }
@@ -428,12 +428,12 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
             },
             .Events => {
                 std.sync.Shared.with_mutex(state) { mut s =>
-                    let ok = mcp.queue_out(mut s, stream, "data: ${message}\n\n")
-                    mcp.mark_end(mut s, stream)
+                    let ok = mcpx.queue_out(mut s, stream, "data: ${message}\n\n")
+                    mcpx.mark_end(mut s, stream)
                     ok
                 }
             },
-            .Stdout => mcp.write_sink(.Stdout, stream, 0, message),
+            .Stdout => mcpx.write_sink(.Stdout, stream, 0, message),
             _ => false,
         }
     }
@@ -447,10 +447,10 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
     }
     fn detach(stream: u64) {
         std.sync.Shared.with_mutex(state) { mut s =>
-            let old = mcp.sink_of(s, stream)
-            mcp.set_sink(mut s, stream, .Detached)
+            let old = mcpx.sink_of(s, stream)
+            mcpx.set_sink(mut s, stream, .Detached)
             // The connection ends; the stream stays for a reconnect.
-            if old is .Sse | .Events { mcp.mark_end(mut s, stream) }
+            if old is .Sse | .Events { mcpx.mark_end(mut s, stream) }
         }
     }
     fn finish(stream: u64) {
@@ -461,12 +461,12 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
             }
         }
     }
-    fn backlog(stream: u64, after: u64) -> mcp.Backlog {
+    fn backlog(stream: u64, after: u64) -> mcpx.Backlog {
         std.sync.Shared.with_mutex(state) { mut s =>
-            let .Some(st) = s.streams.get_view(stream) else { return mcp.Backlog { events: [], done: true, known: false } }
+            let .Some(st) = s.streams.get_view(stream) else { return mcpx.Backlog { events: [], done: true, known: false } }
             let events: Vec<(u64, str)> = []
             for i in after..st.events.len() { events.push((i + 1, st.events[i].clone())) }
-            mcp.Backlog { events, done: st.done, known: true }
+            mcpx.Backlog { events, done: st.done, known: true }
         }
     }
     fn drop_stream(stream: u64) {
@@ -478,7 +478,7 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
         }
     }
     fn is_detached(stream: u64) -> bool {
-        std.sync.Shared.with_mutex(state) { mut s => mcp.sink_of(s, stream) is .Detached }
+        std.sync.Shared.with_mutex(state) { mut s => mcpx.sink_of(s, stream) is .Detached }
     }
     fn session_of(stream: u64) -> str {
         std.sync.Shared.with_mutex(state) { mut s =>
@@ -544,18 +544,18 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
             }
         }
     }
-    fn take_out(stream: u64) -> mcp.StreamOut {
+    fn take_out(stream: u64) -> mcpx.StreamOut {
         let now = std.sys.Clock.now()
         std.sync.Shared.with_mutex(state) { mut s =>
-            let .Some(st) = s.streams.remove(stream) else { return mcp.StreamOut { end: true, known: false } }
+            let .Some(st) = s.streams.remove(stream) else { return mcpx.StreamOut { end: true, known: false } }
             let left = st.out.len() - st.taken
-            let text = if left <= mcp.MAX_OUT {
+            let text = if left <= mcpx.MAX_OUT {
                 let rest = if st.taken == 0 { std.mem.replace(mut st.out, "") } else { st.out[st.taken..st.out.len()].clone() }
                 st.out = ""
                 st.taken = 0
                 rest
             } else {
-                let stop = st.out.floor_char_boundary(st.taken + mcp.MAX_OUT)
+                let stop = st.out.floor_char_boundary(st.taken + mcpx.MAX_OUT)
                 let piece = st.out[st.taken..stop].clone()
                 st.taken = stop
                 // Lets go of what's taken once it's most of `out`, so a stream that's never
@@ -574,14 +574,14 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
             }
             let end = st.end && st.out.is_empty()
             s.streams.insert(stream, st)
-            mcp.StreamOut { text, end }
+            mcpx.StreamOut { text, end }
         }
     }
     fn send_raw(stream: u64, text: str) -> bool {
-        std.sync.Shared.with_mutex(state) { mut s => mcp.queue_out(mut s, stream, text) }
+        std.sync.Shared.with_mutex(state) { mut s => mcpx.queue_out(mut s, stream, text) }
     }
     fn end_out(stream: u64) {
-        std.sync.Shared.with_mutex(state) { mut s => mcp.mark_end(mut s, stream) }
+        std.sync.Shared.with_mutex(state) { mut s => mcpx.mark_end(mut s, stream) }
     }
     fn set_ping(stream: u64, text: str, every_ms: u64) {
         let now = std.sys.Clock.now()
@@ -609,7 +609,7 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
         std.sync.Shared.with_mutex(state) { mut s =>
             let .Some(st) = s.streams.remove(stream) else { return false }
             let out = ""
-            for i in after..st.events.len() { out.push(mcp.sse_event(mcp.event_id(stream, i + 1), st.events[i])) }
+            for i in after..st.events.len() { out.push(mcpx.sse_event(mcpx.event_id(stream, i + 1), st.events[i])) }
             st.out = out
             st.taken = 0
             st.gone = false
@@ -622,16 +622,16 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
     fn set_answer(stream: u64, status: u16, body: str) {
         std.sync.Shared.with_mutex(state) { mut s =>
             if s.streams.remove(stream) is .Some(st) {
-                if st.answer.is_none() { st.answer = .Some(mcp.Answer { status, body: body.clone() }) }
+                if st.answer.is_none() { st.answer = .Some(mcpx.Answer { status, body: body.clone() }) }
                 s.streams.insert(stream, st)
             }
         }
     }
-    fn answer(stream: u64) -> Option<mcp.Answer> {
+    fn answer(stream: u64) -> Option<mcpx.Answer> {
         std.sync.Shared.with_mutex(state) { mut s =>
             match s.streams.get_view(stream) {
                 .Some(st) => st.answer.clone(),
-                .None => Option<mcp.Answer>.None,
+                .None => Option<mcpx.Answer>.None,
             }
         }
     }
@@ -649,10 +649,10 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
         }
     }
     fn state_key() -> [u8; 32] { key }
-    fn add_listener(stream: u64, subscription_id: str, filter: mcp.ListenFilter) {
+    fn add_listener(stream: u64, subscription_id: str, filter: mcpx.ListenFilter) {
         std.sync.Shared.with_mutex(state) { mut s => s.listeners.insert(stream, Listener { subscription_id: subscription_id.clone(), filter: filter.clone() }) }
     }
-    fn listeners_for(change: mcp.Change) -> Vec<(u64, str)> {
+    fn listeners_for(change: mcpx.Change) -> Vec<(u64, str)> {
         std.sync.Shared.with_mutex(state) { mut s =>
             let out: Vec<(u64, str)> = []
             for id in s.listeners.keys_view() {
@@ -678,25 +678,25 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
             0u64
         }
     }
-    fn task_put(task: mcp.TaskState) {
+    fn task_put(task: mcpx.TaskState) {
         std.sync.Shared.with_mutex(state) { mut s => s.tasks.insert(task.id.clone(), task.clone()) }
     }
-    fn task_get(id: str) -> Option<mcp.TaskState> {
+    fn task_get(id: str) -> Option<mcpx.TaskState> {
         let now = std.sys.Clock.now()
         std.sync.Shared.with_mutex(state) { mut s =>
-            let .Some(t) = s.tasks.get_cloned(id) else { return Option<mcp.TaskState>.None }
+            let .Some(t) = s.tasks.get_cloned(id) else { return Option<mcpx.TaskState>.None }
             if t.ttl_ms > 0 && now > t.expires_ns {
                 let _ = s.tasks.remove(id)
-                return Option<mcp.TaskState>.None
+                return Option<mcpx.TaskState>.None
             }
             .Some(t)
         }
     }
     fn task_finish(id: str, status: str, result: str, error: str, message: str) -> bool {
-        let at = mcp.now_text()
+        let at = mcpx.now_text()
         std.sync.Shared.with_mutex(state) { mut s =>
             let .Some(t) = s.tasks.remove(id) else { return false }
-            if mcp.terminal(t.status) {
+            if mcpx.terminal(t.status) {
                 s.tasks.insert(id.clone(), t)
                 return false
             }
@@ -711,10 +711,10 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
         }
     }
     fn task_await(id: str, requests: Map<str, str>) {
-        let at = mcp.now_text()
+        let at = mcpx.now_text()
         std.sync.Shared.with_mutex(state) { mut s =>
             let .Some(t) = s.tasks.remove(id) else { return }
-            if !mcp.terminal(t.status) {
+            if !mcpx.terminal(t.status) {
                 requests.for_each { k, v =>
                     if !t.responses.contains(k) { t.input_requests.insert(k.clone(), v.clone()) }
                 }
@@ -725,7 +725,7 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
         }
     }
     fn task_update(id: str, responses: Map<str, str>) {
-        let at = mcp.now_text()
+        let at = mcpx.now_text()
         std.sync.Shared.with_mutex(state) { mut s =>
             let .Some(t) = s.tasks.remove(id) else { return }
             responses.for_each { k, v =>
@@ -742,10 +742,10 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
         }
     }
     fn task_cancel(id: str) {
-        let at = mcp.now_text()
+        let at = mcpx.now_text()
         std.sync.Shared.with_mutex(state) { mut s =>
             let .Some(t) = s.tasks.remove(id) else { return }
-            if !mcp.terminal(t.status) {
+            if !mcpx.terminal(t.status) {
                 t.status = "cancelled"
                 t.input_requests = Map.new()
                 t.updated_at = at
@@ -775,21 +775,21 @@ pub layer mcp.Sessions.Memory: mcp.Sessions needs { std.sys.Net, std.sys.Poll, s
 }
 
 /// 32 random bytes, or zeros when the system can't supply them.
-priv fn mcp.random_key() -> [u8; 32] needs { std.sys.Random } {
+priv fn mcpx.random_key() -> [u8; 32] needs { std.sys.Random } {
     let out = [0u8; 32]
     let bytes = std.sys.Random.bytes(32) ?? []
     for i in 0..std.num.min(bytes.len(), 32) { out[i] = bytes[i] }
     out
 }
 
-priv fn mcp.sink_of(s: State, stream: u64) -> mcp.Sink {
+priv fn mcpx.sink_of(s: State, stream: u64) -> mcpx.Sink {
     match s.streams.get_view(stream) {
         .Some(st) => st.sink,
-        .None => mcp.Sink.Detached,
+        .None => mcpx.Sink.Detached,
     }
 }
 
-priv fn mcp.set_sink(mut s: State, stream: u64, sink: mcp.Sink) {
+priv fn mcpx.set_sink(mut s: State, stream: u64, sink: mcpx.Sink) {
     if s.streams.remove(stream) is .Some(st) {
         st.sink = sink
         s.streams.insert(stream, st)
@@ -797,10 +797,10 @@ priv fn mcp.set_sink(mut s: State, stream: u64, sink: mcp.Sink) {
 }
 
 /// The SSE event id for message `seq` of `stream`: `<stream>-<seq>`.
-pub fn mcp.event_id(stream: u64, seq: u64) -> str { "${stream}-${seq}" }
+pub fn mcpx.event_id(stream: u64, seq: u64) -> str { "${stream}-${seq}" }
 
 /// Splits an SSE event id from `event_id` back into `(stream, seq)`.
-pub fn mcp.parse_event_id(id: str) -> Option<(u64, u64)> {
+pub fn mcpx.parse_event_id(id: str) -> Option<(u64, u64)> {
     let dash = (try id.find("-")).ok() ?? return .None
     let stream = (try std.num.parse_u64(id[0..dash])).ok() ?? return .None
     let seq = (try std.num.parse_u64(id[dash + 1..id.len()])).ok() ?? return .None
@@ -808,10 +808,10 @@ pub fn mcp.parse_event_id(id: str) -> Option<(u64, u64)> {
 }
 
 /// One SSE event: an `id` and a single `data` line.
-pub fn mcp.sse_event(id: str, data: str) -> str { "id: ${id}\ndata: ${data}\n\n" }
+pub fn mcpx.sse_event(id: str, data: str) -> str { "id: ${id}\ndata: ${data}\n\n" }
 
 /// Writes message `seq` of `stream` to `sink`. Answers `false` when the sink is gone.
-priv fn mcp.write_sink(sink: mcp.Sink, stream: u64, seq: u64, message: str) -> bool needs { std.sys.Stdio } {
+priv fn mcpx.write_sink(sink: mcpx.Sink, stream: u64, seq: u64, message: str) -> bool needs { std.sys.Stdio } {
     match sink {
         .Detached => true,
         .Stdout => {
@@ -824,7 +824,7 @@ priv fn mcp.write_sink(sink: mcp.Sink, stream: u64, seq: u64, message: str) -> b
 }
 
 /// Appends `text` to what's sent on `stream`. Answers `false` when the client has gone.
-priv fn mcp.queue_out(mut s: State, stream: u64, text: str) -> bool {
+priv fn mcpx.queue_out(mut s: State, stream: u64, text: str) -> bool {
     let .Some(st) = s.streams.remove(stream) else { return false }
     let ok = !st.gone && !st.end
     if ok { st.out.push(text) }
@@ -832,7 +832,7 @@ priv fn mcp.queue_out(mut s: State, stream: u64, text: str) -> bool {
     ok
 }
 
-priv fn mcp.mark_end(mut s: State, stream: u64) {
+priv fn mcpx.mark_end(mut s: State, stream: u64) {
     if s.streams.remove(stream) is .Some(st) {
         st.end = true
         s.streams.insert(stream, st)
@@ -840,7 +840,7 @@ priv fn mcp.mark_end(mut s: State, stream: u64) {
 }
 
 /// The wall-clock time as RFC 3339 text.
-pub fn mcp.now_text() -> str needs { std.sys.Clock } {
+pub fn mcpx.now_text() -> str needs { std.sys.Clock } {
     std.time.format_rfc3339(std.sys.Clock.wall())
 }
 

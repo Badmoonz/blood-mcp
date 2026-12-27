@@ -1,9 +1,9 @@
-namespace mcp
+namespace mcpx
 
 const AUTH_RESOURCE: str = "http://localhost/mcp"
 
-priv fn auth_config() -> mcp.AuthConfig {
-    mcp.AuthConfig {
+priv fn auth_config() -> mcpx.AuthConfig {
+    mcpx.AuthConfig {
         resource: AUTH_RESOURCE,
         authorization_servers: ["https://auth.example.com"],
         scopes_supported: ["mcp:read", "mcp:write"],
@@ -12,34 +12,34 @@ priv fn auth_config() -> mcp.AuthConfig {
     }
 }
 
-priv fn auth_tokens() -> Vec<(str, mcp.Principal)> {
+priv fn auth_tokens() -> Vec<(str, mcpx.Principal)> {
     [
-        ("good", mcp.Principal { subject: "ada", client_id: "c1", scopes: ["mcp:read"], audience: [AUTH_RESOURCE] }),
-        ("other", mcp.Principal { subject: "bob", client_id: "c1", scopes: ["mcp:read"], audience: ["HTTP://LOCALHOST/mcp"] }),
-        ("elsewhere", mcp.Principal { subject: "ada", scopes: ["mcp:read"], audience: ["http://localhost/other"] }),
-        ("unscoped", mcp.Principal { subject: "ada", scopes: [], audience: [AUTH_RESOURCE] }),
-        ("expired", mcp.Principal { subject: "ada", scopes: ["mcp:read"], audience: [AUTH_RESOURCE], expires_at: 1 }),
+        ("good", mcpx.Principal { subject: "ada", client_id: "c1", scopes: ["mcp:read"], audience: [AUTH_RESOURCE] }),
+        ("other", mcpx.Principal { subject: "bob", client_id: "c1", scopes: ["mcp:read"], audience: ["HTTP://LOCALHOST/mcp"] }),
+        ("elsewhere", mcpx.Principal { subject: "ada", scopes: ["mcp:read"], audience: ["http://localhost/other"] }),
+        ("unscoped", mcpx.Principal { subject: "ada", scopes: [], audience: [AUTH_RESOURCE] }),
+        ("expired", mcpx.Principal { subject: "ada", scopes: ["mcp:read"], audience: [AUTH_RESOURCE], expires_at: 1 }),
     ]
 }
 
 /// Answers who called.
-priv layer WhoTools: mcp.Tools needs { mcp.Sessions } {
-    fn list() -> Vec<mcp.Tool> { [mcp.Tool { name: "whoami" }] }
-    fn call(ctx: mcp.Ctx, _name: str, _args: std.json.Value) -> mcp.CallToolResult fails { mcp.ToolError, mcp.RpcError } {
-        match mcp.principal(ctx) {
-            .Some(p) => mcp.CallToolResult.text("${p.subject} ${std.text.join(p.scopes, " ")}"),
-            .None => mcp.CallToolResult.text("nobody"),
+priv layer WhoTools: mcpx.Tools needs { mcpx.Sessions } {
+    fn list() -> Vec<mcpx.Tool> { [mcpx.Tool { name: "whoami" }] }
+    fn call(ctx: mcpx.Ctx, _name: str, _args: std.json.Value) -> mcpx.CallToolResult fails { mcpx.ToolError, jsonrpc.RpcError } {
+        match mcpx.principal(ctx) {
+            .Some(p) => mcpx.CallToolResult.text("${p.subject} ${std.text.join(p.scopes, " ")}"),
+            .None => mcpx.CallToolResult.text("nobody"),
         }
     }
 }
 
 /// Runs `body` against an authorizing server on a free port.
-priv fn with_auth_server<R>(body: u16 -> R) -> R needs { mcp.Features, mcp.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError } {
-    let listener = mcp.listen_local(0)?
+priv fn with_auth_server<R>(body: u16 -> R) -> R needs { mcpx.Features, mcpx.TokenVerifier, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = mcpx.listen_local(0)?
     defer std.sys.Net.close_quiet(move listener)
     let port = std.sys.Net.local_port(listener)?
     scope {
-        let server = fork { mcp.serve_http_auth(mcp.Server { info: mcp.Implementation { name: "auth", version: "1" } }, mcp.HttpConfig { workers: 4 }, auth_config(), listener) }
+        let server = fork { mcpx.serve_http_auth(mcpx.Server { info: mcp.Implementation { name: "auth", version: "1" } }, mcpx.HttpConfig { workers: 4 }, auth_config(), listener) }
         defer std.tasks.Task.cancel(move server)
         body(port)
     }
@@ -55,20 +55,20 @@ priv fn header_line(e: Exchanged, name: str) -> str {
 }
 
 test "auth: the protected resource metadata is served at its well-known paths" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.TokenVerifier.Static(auth_tokens()), WhoTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.TokenVerifier.Static(auth_tokens()), WhoTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
         let (scoped, root) = with_auth_server { port =>
             (exchange(port, "GET /.well-known/oauth-protected-resource/mcp HTTP/1.1\r\nHost: localhost:${port}\r\nConnection: close\r\n\r\n"), exchange(port, "GET /.well-known/oauth-protected-resource HTTP/1.1\r\nHost: localhost:${port}\r\nConnection: close\r\n\r\n"))
         }?
         assert scoped.status == 200
         assert scoped.body == "{\"resource\":\"http://localhost/mcp\",\"authorization_servers\":[\"https://auth.example.com\"],\"scopes_supported\":[\"mcp:read\",\"mcp:write\"],\"bearer_methods_supported\":[\"header\"],\"resource_name\":\"Test server\"}"
         assert root.status == 200
-        assert mcp.resource_metadata_url("https://mcp.example.com/mcp/") == "https://mcp.example.com/.well-known/oauth-protected-resource/mcp"
-        assert mcp.resource_metadata_url("https://mcp.example.com") == "https://mcp.example.com/.well-known/oauth-protected-resource"
+        assert mcpx.resource_metadata_url("https://mcp.example.com/mcp/") == "https://mcp.example.com/.well-known/oauth-protected-resource/mcp"
+        assert mcpx.resource_metadata_url("https://mcp.example.com") == "https://mcp.example.com/.well-known/oauth-protected-resource"
     }
 }
 
 test "auth: a request without a good token is challenged" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.TokenVerifier.Static(auth_tokens()), WhoTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.TokenVerifier.Static(auth_tokens()), WhoTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
         let results = with_auth_server { port =>
             [
                 post(port, ACCEPT_BOTH, INIT),
@@ -94,7 +94,7 @@ test "auth: a request without a good token is challenged" {
 }
 
 test "auth: a good token reaches the handler, and a session stays with its principal" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.TokenVerifier.Static(auth_tokens()), WhoTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.TokenVerifier.Static(auth_tokens()), WhoTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
         let call = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"whoami\"}}"
         let (init, mine, theirs, modern) = with_auth_server { port =>
             let init = post(port, bearer("good"), INIT)
@@ -116,16 +116,16 @@ test "auth: a good token reaches the handler, and a session stays with its princ
 test "auth: an introspection answer becomes a principal only when active" {
     let now: i64 = 1_000_000
     let good = std.json.Value.parse("{\"active\":true,\"sub\":\"ada\",\"client_id\":\"c1\",\"scope\":\"mcp:read  mcp:write\",\"aud\":[\"http://localhost/mcp\"],\"iss\":\"https://as\",\"exp\":1000100}")?
-    let p = mcp.introspected_principal(good, now)?
+    let p = mcpx.introspected_principal(good, now)?
     assert p.subject == "ada" && p.client_id == "c1" && p.issuer == "https://as" && p.expires_at == 1000100
     assert p.scopes == ["mcp:read", "mcp:write"]
     assert p.audience == ["http://localhost/mcp"]
-    let single = mcp.introspected_principal(std.json.Value.parse("{\"active\":true,\"aud\":\"http://localhost/mcp\"}")?, now)?
+    let single = mcpx.introspected_principal(std.json.Value.parse("{\"active\":true,\"aud\":\"http://localhost/mcp\"}")?, now)?
     assert single.audience == ["http://localhost/mcp"]
     for refused in ["{\"active\":false}", "{\"active\":\"true\"}", "{\"active\":1}", "{\"sub\":\"ada\"}"] {
-        assert (try mcp.introspected_principal(std.json.Value.parse(refused)?, now)) is .Err(mcp.AuthError.Invalid { .. })
+        assert (try mcpx.introspected_principal(std.json.Value.parse(refused)?, now)) is .Err(mcpx.AuthError.Invalid { .. })
     }
-    assert (try mcp.introspected_principal(std.json.Value.parse("{\"active\":true,\"exp\":1000000}")?, now)) is .Err(mcp.AuthError.Expired)
+    assert (try mcpx.introspected_principal(std.json.Value.parse("{\"active\":true,\"exp\":1000000}")?, now)) is .Err(mcpx.AuthError.Expired)
 }
 
 /// A fake introspection endpoint: answers `active` for the token `good` when the request
@@ -164,20 +164,20 @@ test "auth: an introspecting server accepts active tokens and refuses the rest" 
         std.sys.Net.set_nonblocking(as_listener, true)?
         let as_port = std.sys.Net.local_port(as_listener)?
         let endpoint = "http://127.0.0.1:${as_port}/introspect"
-        let good_config = mcp.IntrospectionConfig { endpoint: endpoint.clone(), client_id: "rs", client_secret: "secret", allow_http: true, allow_private: true }
-        let wrong_config = mcp.IntrospectionConfig { client_secret: "wrong", ..good_config.clone() }
+        let good_config = mcpx.IntrospectionConfig { endpoint: endpoint.clone(), client_id: "rs", client_secret: "secret", allow_http: true, allow_private: true }
+        let wrong_config = mcpx.IntrospectionConfig { client_secret: "wrong", ..good_config.clone() }
         let results = scope {
             let as_server = fork { serve_introspection(as_listener) }
             defer std.tasks.Task.cancel(move as_server)
             let call = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"whoami\"}}"
-            let ok = provide { mcp.Sessions.Memory, mcp.TokenVerifier.Introspection(good_config), WhoTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+            let ok = provide { mcpx.Sessions.Memory, mcpx.TokenVerifier.Introspection(good_config), WhoTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
                 try with_auth_server { port =>
                     let init = post(port, bearer("good"), INIT)
                     let session = "Mcp-Session-Id: ${session_of(init)}\r\n"
                     (init.status, post(port, "${bearer("good")}${session}", call), post(port, bearer("stale"), INIT).status)
                 }
             }
-            let refused = provide { mcp.Sessions.Memory, mcp.TokenVerifier.Introspection(wrong_config), WhoTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+            let refused = provide { mcpx.Sessions.Memory, mcpx.TokenVerifier.Introspection(wrong_config), WhoTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
                 try with_auth_server { port => post(port, bearer("good"), INIT).status }
             }
             (ok, refused)
@@ -206,7 +206,7 @@ priv fn issuer_keys() -> Vec<jose.Jwk> {
 }
 
 test "auth: a JWT verifier accepts the issuer's tokens for this resource and refuses the rest" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, jose.KeySet.Static(issuer_keys()), mcp.TokenVerifier.Jwt(mcp.JwtConfig { issuer: "https://as.example", typ: "at+jwt" }), WhoTools, mcp.Resources.None, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, jose.KeySet.Static(issuer_keys()), mcpx.TokenVerifier.Jwt(mcpx.JwtConfig { issuer: "https://as.example", typ: "at+jwt" }), WhoTools, mcpx.Resources.None, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
         let good = issued(ISSUER_KEY, "{\"iss\":\"https://as.example\",\"sub\":\"ada\",\"aud\":\"http://localhost/mcp\",\"scope\":\"mcp:read\",\"exp\":4000000000}")?
         let other_aud = issued(ISSUER_KEY, "{\"iss\":\"https://as.example\",\"sub\":\"ada\",\"aud\":\"http://localhost/other\",\"scope\":\"mcp:read\",\"exp\":4000000000}")?
         let other_iss = issued(ISSUER_KEY, "{\"iss\":\"https://evil.example\",\"sub\":\"ada\",\"aud\":\"http://localhost/mcp\",\"scope\":\"mcp:read\",\"exp\":4000000000}")?
@@ -231,7 +231,7 @@ test "auth: a JWT verifier accepts the issuer's tokens for this resource and ref
 }
 
 test "auth: scp arrays and azp become scopes and the client" {
-    let p = mcp.jwt_principal(std.json.Value.parse("{\"sub\":\"ada\",\"azp\":\"app\",\"scp\":[\"mcp:read\",\"mcp:write\"],\"aud\":[\"a\",\"b\"],\"exp\":5}")?)
+    let p = mcpx.jwt_principal(std.json.Value.parse("{\"sub\":\"ada\",\"azp\":\"app\",\"scp\":[\"mcp:read\",\"mcp:write\"],\"aud\":[\"a\",\"b\"],\"exp\":5}")?)
     assert p.client_id == "app"
     assert p.scopes == ["mcp:read", "mcp:write"]
     assert p.audience == ["a", "b"]

@@ -1,9 +1,9 @@
-namespace mcp.client_tests
+namespace mcpx.client_tests
 
 /// Answers like a user who accepts every form with its defaults, a model that says hello, and
 /// a client with one root.
-pub layer mcp.client_tests.Answers: mcp.InputHandler {
-    fn answer(method: str, params: std.json.Value) -> std.json.Value fails { mcp.RpcError } {
+pub layer mcpx.client_tests.Answers: mcpx.InputHandler {
+    fn answer(method: str, params: std.json.Value) -> std.json.Value fails { jsonrpc.RpcError } {
         let text = match method {
             "elicitation/create" => {
                 let props = (params.get_view("requestedSchema") ?? std.json.Value.Null).get("properties") ?? std.json.Value.Null
@@ -24,7 +24,7 @@ pub layer mcp.client_tests.Answers: mcp.InputHandler {
             },
             "sampling/createMessage" => "{\"role\":\"assistant\",\"content\":{\"type\":\"text\",\"text\":\"hello\"},\"model\":\"test\"}",
             "roots/list" => "{\"roots\":[{\"uri\":\"file:///work\"}]}",
-            _ => fail mcp.RpcError { code: mcp.METHOD_NOT_FOUND, message: method.clone() },
+            _ => fail jsonrpc.RpcError { code: jsonrpc.ERR_METHOD_NOT_FOUND, message: method.clone() },
         }
         std.json.Value.parse(text) ?? std.json.Value.Null
     }
@@ -44,11 +44,11 @@ priv struct Seen {
     resource: str
     prompt: str
     completion: str
-    error_code: i64
+    error_code: i32
 }
 
-priv fn session(port: u16, preferred: str) -> Seen needs { mcp.ClientIo } fails { mcp.ClientError } {
-    let c = mcp.Client.connect(mcp.ClientConfig { url: "http://127.0.0.1:${port}/mcp", preferred: preferred.clone(), capabilities: ALL_INPUT })?
+priv fn session(port: u16, preferred: mcp.Version) -> Seen needs { mcpx.ClientIo } fails { mcpx.ClientError } {
+    let c = mcpx.Client.connect(mcpx.ClientConfig { url: "http://127.0.0.1:${port}/mcp", preferred, capabilities: ALL_INPUT })?
     defer c.close()
     let tools = c.list_tools()?
     let text = c.call_tool("test_simple_text", std.json.Value.Null)?
@@ -58,7 +58,7 @@ priv fn session(port: u16, preferred: str) -> Seen needs { mcp.ClientIo } fails 
     let sample_name = if c.is_modern() { "test_input_required_result_multiple_inputs" } else { "test_sampling" }
     let sampled = c.call_tool(sample_name, std.json.Value.parse("{\"prompt\":\"hi\"}") ?? std.json.Value.Null)?
     let roots = if c.is_modern() {
-        mcp.content_text(c.call_tool("test_input_required_result_multi_round", std.json.Value.Null)?)
+        mcpx.content_text(c.call_tool("test_input_required_result_multi_round", std.json.Value.Null)?)
     } else { "" }
     let contents = c.read_resource("test://template/7/data")?
     let args: Map<str, str> = Map.new()
@@ -69,18 +69,18 @@ priv fn session(port: u16, preferred: str) -> Seen needs { mcp.ClientIo } fails 
     let missing = try c.call_tool("nope", std.json.Value.Null)
     let code = match missing {
         .Ok(_) => 0,
-        .Err(mcp.ClientError.Rpc { code, .. }) => code,
+        .Err(mcpx.ClientError.Rpc { error }) => error.code,
         .Err(_) => 1,
     }
     Seen {
         version: c.version.clone(),
         session: !c.session.is_empty(),
         tools: tools.len(),
-        text: mcp.content_text(text),
-        elicited: mcp.content_text(elicited),
-        sampled: mcp.content_text(sampled),
+        text: mcpx.content_text(text),
+        elicited: mcpx.content_text(elicited),
+        sampled: mcpx.content_text(sampled),
         roots,
-        resource: (contents.get_cloned(0) ?? mcp.ResourceContents { uri: "" }).text ?? "",
+        resource: (contents.get_cloned(0) ?? mcpx.ResourceContents { uri: "" }).text ?? "",
         prompt: std.json.encode(prompt.messages[0].content),
         completion: std.text.join(completion.values, ","),
         error_code: code,
@@ -88,13 +88,13 @@ priv fn session(port: u16, preferred: str) -> Seen needs { mcp.ClientIo } fails 
 }
 
 test "client: negotiates 2026-07-28 with this server and drives MRTR" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let r = scope {
-            let server = fork { mcp.serve_http(mcp.conformance.server(), mcp.HttpConfig { workers: 8 }, listener) }
-            let r = provide { mcp.client_tests.Answers, http.TlsNone, http.DnsLookup } { try session(port, mcp.MODERN_VERSION) }
+            let server = fork { mcpx.serve_http(mcpx.conformance.server(), mcpx.HttpConfig { workers: 8 }, listener) }
+            let r = provide { mcpx.client_tests.Answers, http.TlsNone, http.DnsLookup } { try session(port, .V2026_07_28) }
             std.tasks.Task.cancel(move server)
             r
         }
@@ -114,13 +114,13 @@ test "client: negotiates 2026-07-28 with this server and drives MRTR" {
 }
 
 test "client: pinned to 2025-11-25 it initializes and answers requests on the stream" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let r = scope {
-            let server = fork { mcp.serve_http(mcp.conformance.server(), mcp.HttpConfig { workers: 8 }, listener) }
-            let r = provide { mcp.client_tests.Answers, http.TlsNone, http.DnsLookup } { try session(port, "2025-11-25") }
+            let server = fork { mcpx.serve_http(mcpx.conformance.server(), mcpx.HttpConfig { workers: 8 }, listener) }
+            let r = provide { mcpx.client_tests.Answers, http.TlsNone, http.DnsLookup } { try session(port, .V2025_11_25) }
             std.tasks.Task.cancel(move server)
             r
         }
@@ -135,8 +135,8 @@ test "client: pinned to 2025-11-25 it initializes and answers requests on the st
 }
 
 /// What a client learns of the fixture skills, as one line per step.
-priv fn skills_session(port: u16, preferred: str) -> Vec<str> needs { mcp.ClientIo } fails { mcp.ClientError } {
-    let c = mcp.Client.connect(mcp.ClientConfig { url: "http://127.0.0.1:${port}/mcp", preferred: preferred.clone() })?
+priv fn skills_session(port: u16, preferred: mcp.Version) -> Vec<str> needs { mcpx.ClientIo } fails { mcpx.ClientError } {
+    let c = mcpx.Client.connect(mcpx.ClientConfig { url: "http://127.0.0.1:${port}/mcp", preferred })?
     defer c.close()
     let out: Vec<str> = []
     out.push("directoryRead ${c.skills_directory_read() == .Some(true)}")
@@ -148,21 +148,21 @@ priv fn skills_session(port: u16, preferred: str) -> Vec<str> needs { mcp.Client
     let tone = std.text.from_utf8(c.read_skill_file(entry, "skill://local-greeting/references/tone.md")?) ?? ""
     out.push("tone ${tone.starts_with("# Tone")}")
     let unlisted = try c.read_skill_file(entry, "skill://local-greeting/secret.md")
-    out.push("unlisted ${unlisted is .Err(mcp.ClientError.Verification { .. })}")
+    out.push("unlisted ${unlisted is .Err(mcpx.ClientError.Verification { .. })}")
     let children = c.read_directory("skill://local-greeting")?
     out.push("children ${std.text.join(children.map { r => (r.get_view("uri") ?? std.json.Value.Null).as_str() ?? "" }, ",")}")
     out
 }
 
 test "client: lists, loads and verifies the server's skills on both revisions" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
-        let listener = mcp.listen_local(0)?
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let r = scope {
-            let server = fork { mcp.serve_http(mcp.conformance.server(), mcp.HttpConfig { workers: 8 }, listener) }
-            let r = provide { mcp.InputHandler.None, http.TlsNone, http.DnsLookup } {
-                try { (skills_session(port, mcp.MODERN_VERSION)?, skills_session(port, "2025-11-25")?) }
+            let server = fork { mcpx.serve_http(mcpx.conformance.server(), mcpx.HttpConfig { workers: 8 }, listener) }
+            let r = provide { mcpx.InputHandler.None, http.TlsNone, http.DnsLookup } {
+                try { (skills_session(port, .V2026_07_28)?, skills_session(port, .V2025_11_25)?) }
             }
             std.tasks.Task.cancel(move server)
             r
@@ -183,9 +183,9 @@ test "client: lists, loads and verifies the server's skills on both revisions" {
 
 test "client: a skill entry that breaks the rules is refused" {
     let ok = "{\"uri\":\"skill://a/SKILL.md\",\"frontmatter\":{\"name\":\"a\",\"description\":\"d\"},\"resources\":[{\"uri\":\"skill://a/SKILL.md\",\"digest\":\"sha256:${"0".repeat(64)}\",\"size\":1}]}"
-    assert (try mcp.skill_entry_of(std.json.Value.parse(ok)?)).is_ok()
+    assert (try mcpx.skill_entry_of(std.json.Value.parse(ok)?)).is_ok()
     let dynamic = "{\"uri\":\"skill://a/SKILL.md\",\"frontmatter\":{\"name\":\"a\",\"description\":\"d\"},\"resources\":\"dynamic\"}"
-    assert mcp.skill_entry_of(std.json.Value.parse(dynamic)?)?.files.is_none()
+    assert mcpx.skill_entry_of(std.json.Value.parse(dynamic)?)?.files.is_none()
     for bad in [
         ok.replace("\"name\":\"a\"", "\"name\":\"b\""),
         ok.replace(",\"resources\":[", ",\"other\":["),
@@ -194,6 +194,6 @@ test "client: a skill entry that breaks the rules is refused" {
         ok.replace(",\"size\":1", ""),
         dynamic.replace("\"dynamic\"", "\"static\""),
     ] {
-        assert (try mcp.skill_entry_of(std.json.Value.parse(bad)?)).is_err()
+        assert (try mcpx.skill_entry_of(std.json.Value.parse(bad)?)).is_err()
     }
 }

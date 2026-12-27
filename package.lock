@@ -35,10 +35,38 @@ Lock {
       url: "https://github.com/jamesward/blood-jwt"
       version: "0.1.0"
       ref: "refs/heads/main"
-      commit: "eea937c63ad5a7e305b82a329dfbd4d66e211b25"
-      hash: "blake3:9659162f7600239e11e722569a2b03ca7608b1b53393a08669243eed48dc040d"
-      deps: ["http", "http.tls", "tls"]
+      commit: "4e54eed699d03ad88f382a9004b64f2d0fb660fb"
+      hash: "blake3:642fcf90d334205bf830fad343deaaad2ab15f2192e7ad0aa4833da5be660eb8"
+      deps: ["http", "http.tls", "jwt", "tls"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    }
+    LockedDep {
+      name: "jsonrpc"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.24"
+      commit: "41b020de0f8213cccfbd1d538d937ca0eb4b9c1a"
+      hash: "blake3:8a1f379c2dc5c104a848d3054e63718cef44a8c8c8ce68e5d31af107378d34e9"
+      path: "pkg/jsonrpc"
+    }
+    LockedDep {
+      name: "jwt"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.24"
+      commit: "41b020de0f8213cccfbd1d538d937ca0eb4b9c1a"
+      hash: "blake3:c87becaee2f1593ee7065128a4141f32f137f0949200e08c7c2e4cfe7ee6bfdc"
+      path: "pkg/jwt"
+    }
+    LockedDep {
+      name: "mcp"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.24"
+      commit: "41b020de0f8213cccfbd1d538d937ca0eb4b9c1a"
+      hash: "blake3:fc0184269932510c3bcc1390b220882013fa44b8be52c8e8be857caf3225aa56"
+      path: "pkg/mcp"
+      deps: ["jsonrpc"]
     }
     LockedDep {
       name: "schedule"
@@ -64,8 +92,8 @@ Lock {
       url: "https://github.com/jamesward/blood-testcontainers"
       version: "0.1.0"
       ref: "refs/heads/main"
-      commit: "6107193500e443d1121c99e175a54343a0554d17"
-      hash: "blake3:004eebaacbd34a8cdb1e5e8b8efe1f05c34809a116554fc57a21edc95bb7d0cb"
+      commit: "49de6ded425114658eb0f8b926fe1c31020853e9"
+      hash: "blake3:df15f1d03a19f3cea3f0533d143f1198f7dedd0b5851b4a1dcc086758ec873e8"
       deps: ["http", "tar"]
       test_only: true
       caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]

@@ -7,6 +7,7 @@ https://modelcontextprotocol.io/specification/2026-07-28
 
 Technologies:
 - Blood (pre-alpha), built from the local nixpkgs `blood` package
+- `pkg/mcp` and `pkg/jsonrpc` for the protocol types, versions, errors and messages they cover
 - `pkg/http` for HTTP request parsing and the client's HTTP
 - `pkg/yaml` for skill frontmatter
 - `std.json` for the wire format

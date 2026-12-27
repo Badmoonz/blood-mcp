@@ -2,17 +2,17 @@
 /// library's Streamable HTTP server, with the kit in a Docker container on the host network so
 /// it reaches the server at a real `localhost` URL (which `dns-rebinding-protection` needs).
 /// Passes without running when no Docker daemon answers.
-namespace mcp.conformance
+namespace mcpx.conformance
 
 /// The kit release that grades the 2025-11-25 revision.
 const KIT_VERSION: str = "0.1.16"
 /// The kit release that grades the 2026-07-28 revision (`--requirements 2026-07-28`).
 const MODERN_KIT_VERSION: str = "0.2.0-alpha.12"
 
-pub fn mcp.conformance.kit_image(version: str) -> str { "blood-mcp-conformance:${version}" }
+pub fn mcpx.conformance.kit_image(version: str) -> str { "blood-mcp-conformance:${version}" }
 
 /// Builds the image with kit `version` preinstalled, once.
-pub fn mcp.conformance.ensure_kit_image(version: str) needs { testcontainers.Engine } fails { testcontainers.Error } {
+pub fn mcpx.conformance.ensure_kit_image(version: str) needs { testcontainers.Engine } fails { testcontainers.Error } {
     if testcontainers.image_exists(kit_image(version))? { return }
     let dockerfile = "FROM node:22-slim\nRUN npm install -g @modelcontextprotocol/conformance@${version}\nENTRYPOINT [\"npx\", \"@modelcontextprotocol/conformance\"]\n"
     let _ = testcontainers.build(kit_image(version), [testcontainers.File { path: "Dockerfile", text: dockerfile }])?
@@ -31,14 +31,14 @@ priv fn run_kit(version: str, url: str, args: Vec<str>) -> (i64, str) needs { te
 }
 
 /// Serves the fixtures on a free port while kit `version` grades them.
-priv fn grade(version: str, args: Vec<str>) -> (i64, str) needs { testcontainers.Engine, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.tasks.Tasks, mcp.Features } fails { testcontainers.Error, std.sys.IoError } {
-    let listener = mcp.listen_local(0)?
+priv fn grade(version: str, args: Vec<str>) -> (i64, str) needs { testcontainers.Engine, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.tasks.Tasks, mcpx.Features } fails { testcontainers.Error, std.sys.IoError } {
+    let listener = mcpx.listen_local(0)?
     defer std.sys.Net.close_quiet(move listener)
     let port = std.sys.Net.local_port(listener)?
     let url = "http://localhost:${port}/mcp"
     scope {
         // Four reactors: streams, resumes and cancels cross connections on different threads.
-        let server = fork { mcp.serve_http(mcp.conformance.server(), mcp.HttpConfig { reactors: 4 }, listener) }
+        let server = fork { mcpx.serve_http(mcpx.conformance.server(), mcpx.HttpConfig { reactors: 4 }, listener) }
         let graded = try run_kit(version, url, args)
         std.tasks.Task.cancel(move server)
         graded?
@@ -47,7 +47,7 @@ priv fn grade(version: str, args: Vec<str>) -> (i64, str) needs { testcontainers
 
 @timeout(ms: 900000)
 test "conformance: the 2025-11-25 server scenarios pass" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         if !testcontainers.should_run()? { return }
         ensure_kit_image(KIT_VERSION)?
         let (code, output) = grade(KIT_VERSION, ["--spec-version", "2025-11-25"])?
@@ -58,7 +58,7 @@ test "conformance: the 2025-11-25 server scenarios pass" {
 
 @timeout(ms: 900000)
 test "conformance: SSE polling resumes a closed stream (SEP-1699)" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         if !testcontainers.should_run()? { return }
         ensure_kit_image(KIT_VERSION)?
         let (code, output) = grade(KIT_VERSION, ["--scenario", "server-sse-polling", "--verbose"])?
@@ -70,7 +70,7 @@ test "conformance: SSE polling resumes a closed stream (SEP-1699)" {
 
 @timeout(ms: 900000)
 test "conformance: the 2026-07-28 server requirements pass" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         if !testcontainers.should_run()? { return }
         ensure_kit_image(MODERN_KIT_VERSION)?
         let (code, output) = grade(MODERN_KIT_VERSION, ["--requirements", "2026-07-28"])?
@@ -92,7 +92,7 @@ const TASK_SCENARIOS: [str; 10] = [
 
 @timeout(ms: 1800000)
 test "conformance: the Tasks extension scenarios pass" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         if !testcontainers.should_run()? { return }
         ensure_kit_image(MODERN_KIT_VERSION)?
         for scenario in TASK_SCENARIOS {
@@ -109,7 +109,7 @@ const SKILL_SCENARIOS: [str; 3] = ["sep-2640-skills-enumeration", "sep-2640-skil
 
 @timeout(ms: 1800000)
 test "conformance: the Skills extension scenarios pass" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         if !testcontainers.should_run()? { return }
         ensure_kit_image(MODERN_KIT_VERSION)?
         for version in ["2025-11-25", "2026-07-28"] {

@@ -1,15 +1,15 @@
 /// The stdio transport: newline-delimited JSON-RPC on standard input and output. Requests run on
 /// a pool of workers, so a handler waiting for the client (sampling, elicitation) doesn't stop
 /// the server from reading the client's reply.
-namespace mcp
+namespace mcpx
 
 /// The session every stdio message belongs to.
-pub const mcp.STDIO_SESSION: str = "stdio"
+pub const mcpx.STDIO_SESSION: str = "stdio"
 
 /// Serves MCP on standard input and output until standard input ends, running up to `workers`
 /// requests at once. Nothing else may write to standard output; log to standard error.
-pub fn mcp.serve_stdio(server: mcp.Server, workers: u64) needs { mcp.Features, std.sys.Stdio, std.tasks.Tasks } {
-    mcp.Sessions.open(mcp.STDIO_SESSION)
+pub fn mcpx.serve_stdio(server: mcpx.Server, workers: u64) needs { mcpx.Features, std.sys.Stdio, std.tasks.Tasks } {
+    mcpx.Sessions.open(mcpx.STDIO_SESSION)
     let queue = std.sync.Channel.new<str>(0)
     scope {
         let pool = fork {
@@ -18,11 +18,11 @@ pub fn mcp.serve_stdio(server: mcp.Server, workers: u64) needs { mcp.Features, s
                     let line = queue.recv() catch {
                         std.sync.ChannelClosed { .. } => return,
                     }
-                    mcp.stdio_answer(server, line)
+                    mcpx.stdio_answer(server, line)
                 }
             }
         }
-        mcp.stdio_read(server, queue)
+        mcpx.stdio_read(server, queue)
         std.sync.Channel.close(queue)
         std.tasks.Task.join_ok(move pool)
     }
@@ -32,102 +32,121 @@ pub fn mcp.serve_stdio(server: mcp.Server, workers: u64) needs { mcp.Features, s
 /// Reads lines until end of input. Client responses are delivered here, at once, and
 /// `initialize` is answered here before the next line is read, so no request runs before the
 /// session knows the client's capabilities. Everything else is queued for the workers.
-priv fn mcp.stdio_read(server: mcp.Server, queue: std.sync.Channel<str>) needs { mcp.Features, std.sys.Stdio } {
-    let buf = std.bytes.Bytes.new()
+priv fn mcpx.stdio_read(server: mcpx.Server, queue: std.sync.Channel<str>) needs { mcpx.Features, std.sys.Stdio } {
+    let framer = mcp.LineFramer.new(mcp.DEFAULT_MAX_MESSAGE_BYTES) ?? return
+    let chunk = std.bytes.Bytes.new()
+    let line = std.bytes.Bytes.new()
     loop {
-        let n = std.sys.Stdio.read_in(mut buf) ?? 0
-        // Only whole lines are decoded: a read can end inside a multi-byte character. What follows
-        // the last newline waits for the next read, or is the last line at end of input.
-        let whole = if n == 0 { buf.len() } else {
-            match std.bytes.rfind_byte(buf.view_of(), 10) {
-                .Some(at) => at + 1,
-                .None => 0,
-            }
-        }
-        let text = std.text.from_utf8_lossy(buf.view_range(0, whole))
-        buf.consume(whole)
-        for piece in text.split("\n") {
-            let line = piece.trim()
-            if line.is_empty() { continue }
-            let msg = try mcp.parse(line)
-            match msg {
-                .Ok(m) => {
-                    if m.kind is .Response {
-                        let _ = mcp.handle(server, mcp.STDIO_SESSION, 0, m)
-                    } else if m.kind is .Notification {
-                        // Cancellation has to take effect while the request runs.
-                        mcp.stdio_notified(m)
-                    } else if m.method == "initialize" {
-                        mcp.stdio_answer(server, line)
-                    } else {
-                        if queue.send(line.clone()).is_err() { return }
-                    }
+        chunk.clear()
+        let n = std.sys.Stdio.read_in(mut chunk) ?? 0
+        if n == 0 { break }
+        let at: u64 = 0
+        while at < chunk.len() {
+            match framer.feed(chunk.view_range(at, chunk.len()), mut line) {
+                .Line { consumed } => {
+                    at += consumed
+                    if !stdio_line(server, queue, std.text.from_utf8_lossy(line.view_of())) { return }
                 },
-                .Err(e) => mcp.stdio_write(mcp.error_response("null", e)),
+                .TooLong { consumed } => {
+                    at += consumed
+                    stdio_too_long()
+                },
+                .NeedMore => break,
             }
         }
-        if n == 0 { return }
     }
+    match framer.finish_into(mut line) {
+        .Line => {
+            let _ = stdio_line(server, queue, std.text.from_utf8_lossy(line.view_of()))
+        },
+        .TooLong => stdio_too_long(),
+        .Empty => (),
+    }
+}
+
+priv fn stdio_too_long() needs { mcpx.Sessions } {
+    mcpx.stdio_write(mcpx.error_response("null", jsonrpc.RpcError.invalid_request_msg("a message is limited to ${mcp.DEFAULT_MAX_MESSAGE_BYTES} bytes")))
+}
+
+/// Acts on or queues one line. False when the workers are gone.
+priv fn stdio_line(server: mcpx.Server, queue: std.sync.Channel<str>, line: str) -> bool needs { mcpx.Features } {
+    let m = mcpx.parse(line) catch {
+        e => {
+            mcpx.stdio_write(mcpx.error_response("null", e))
+            return true
+        },
+    }
+    if m.kind is .Response {
+        let _ = mcpx.handle(server, mcpx.STDIO_SESSION, 0, m)
+    } else if m.kind is .Notification {
+        // Cancellation has to take effect while the request runs.
+        mcpx.stdio_notified(m)
+    } else if m.method == "initialize" {
+        mcpx.stdio_answer(server, line)
+    } else {
+        return queue.send(line.clone()).is_ok()
+    }
+    true
 }
 
 /// Acts on a notification at once. Cancelling a `subscriptions/listen` request ends its stream.
-priv fn mcp.stdio_notified(msg: mcp.Incoming) needs { mcp.Sessions } {
-    mcp.notified(mcp.STDIO_SESSION, msg.method, msg.params)
+priv fn mcpx.stdio_notified(msg: mcpx.Incoming) needs { mcpx.Sessions } {
+    mcpx.notified(mcpx.STDIO_SESSION, msg.method, msg.params)
     if msg.method != "notifications/cancelled" { return }
     let .Some(id) = msg.params.get_view("requestId") else { return }
-    let stream = mcp.Sessions.listener_stream(id.encode())
-    if stream > 0 { mcp.Sessions.drop_stream(stream) }
+    let stream = mcpx.Sessions.listener_stream(id.encode())
+    if stream > 0 { mcpx.Sessions.drop_stream(stream) }
 }
 
 /// Answers one queued line, sending the handler's messages and then the response.
-priv fn mcp.stdio_answer(server: mcp.Server, line: str) needs { mcp.Features } {
-    let .Ok(msg) = try mcp.parse(line) else { return }
-    if mcp.is_modern(msg, "") {
-        mcp.stdio_modern(server, msg)
+priv fn mcpx.stdio_answer(server: mcpx.Server, line: str) needs { mcpx.Features } {
+    let .Ok(msg) = try mcpx.parse(line) else { return }
+    if mcpx.is_modern(msg, "") {
+        mcpx.stdio_modern(server, msg)
         return
     }
-    let stream = mcp.Sessions.open_stream(mcp.STDIO_SESSION, .Stdout)
-    let reply = mcp.handle(server, mcp.STDIO_SESSION, stream, msg)
-    if !reply.is_empty() { let _ = mcp.Sessions.emit(stream, reply) }
-    mcp.Sessions.drop_stream(stream)
+    let stream = mcpx.Sessions.open_stream(mcpx.STDIO_SESSION, .Stdout)
+    let reply = mcpx.handle(server, mcpx.STDIO_SESSION, stream, msg)
+    if !reply.is_empty() { let _ = mcpx.Sessions.emit(stream, reply) }
+    mcpx.Sessions.drop_stream(stream)
 }
 
 /// Writes one line outside any request (a parse error).
-priv fn mcp.stdio_write(message: str) needs { mcp.Sessions } {
-    let stream = mcp.Sessions.open_stream(mcp.STDIO_SESSION, .Stdout)
-    let _ = mcp.Sessions.emit(stream, message)
-    mcp.Sessions.drop_stream(stream)
+priv fn mcpx.stdio_write(message: str) needs { mcpx.Sessions } {
+    let stream = mcpx.Sessions.open_stream(mcpx.STDIO_SESSION, .Stdout)
+    let _ = mcpx.Sessions.emit(stream, message)
+    mcpx.Sessions.drop_stream(stream)
 }
 
 /// Answers a 2026-07-28 request on stdio.
-priv fn mcp.stdio_modern(server: mcp.Server, msg: mcp.Incoming) needs { mcp.Features } {
+priv fn mcpx.stdio_modern(server: mcpx.Server, msg: mcpx.Incoming) needs { mcpx.Features } {
     let checked = try {
-        let meta = mcp.request_meta(msg)?
-        mcp.check_version(meta.version)?
+        let meta = mcpx.request_meta(msg)?
+        mcpx.check_version(meta.version)?
         meta
     }
     let meta = match checked {
         .Ok(m) => m,
         .Err(e) => {
-            mcp.stdio_write(mcp.error_response(msg.id, e))
+            mcpx.stdio_write(mcpx.error_response(msg.id, e))
             return
         },
     }
-    let stream = mcp.Sessions.open_stream(mcp.STDIO_SESSION, .Stdout)
+    let stream = mcpx.Sessions.open_stream(mcpx.STDIO_SESSION, .Stdout)
     if msg.method == "subscriptions/listen" {
         let asked = msg.params.get_view("notifications") ?? std.json.Value.Null
-        let caps = std.json.Value.parse(mcp.capabilities(server)) ?? std.json.Value.Null
-        let filter = mcp.agreed_filter(server, asked, caps)
-        let ack = "{\"notifications\":${mcp.filter_json(filter)},\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":${msg.id}}}"
-        let _ = mcp.Sessions.emit(stream, mcp.notification("notifications/subscriptions/acknowledged", ack))
+        let caps = std.json.Value.parse(mcpx.capabilities(server)) ?? std.json.Value.Null
+        let filter = mcpx.agreed_filter(server, asked, caps)
+        let ack = "{\"notifications\":${mcpx.filter_json(filter)},\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":${msg.id}}}"
+        let _ = mcpx.Sessions.emit(stream, mcpx.notification("notifications/subscriptions/acknowledged", ack))
         // The stream stays until the client cancels the request.
-        mcp.Sessions.add_listener(stream, msg.id, filter)
+        mcpx.Sessions.add_listener(stream, msg.id, filter)
         return
     }
-    let reply = mcp.handle_modern(server, stream, msg, meta)
+    let reply = mcpx.handle_modern(server, stream, msg, meta)
     // The client doesn't want the response to a request it cancelled.
-    let cancelled = mcp.Sessions.is_cancelled(mcp.STDIO_SESSION, msg.id)
-    if cancelled { mcp.Sessions.forget_request(mcp.STDIO_SESSION, msg.id) }
-    if reply.status > 0 && !cancelled { let _ = mcp.Sessions.emit(stream, reply.body) }
-    mcp.Sessions.drop_stream(stream)
+    let cancelled = mcpx.Sessions.is_cancelled(mcpx.STDIO_SESSION, msg.id)
+    if cancelled { mcpx.Sessions.forget_request(mcpx.STDIO_SESSION, msg.id) }
+    if reply.status > 0 && !cancelled { let _ = mcpx.Sessions.emit(stream, reply.body) }
+    mcpx.Sessions.drop_stream(stream)
 }

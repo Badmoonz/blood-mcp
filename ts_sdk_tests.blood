@@ -2,7 +2,7 @@
 /// which speaks 2026-07-28: its client against this server, and this client against its
 /// server, on both revisions. Runs in a container on the host network; passes without running
 /// when no Docker daemon answers.
-namespace mcp.conformance
+namespace mcpx.conformance
 
 const TS_SDK_VERSION: str = "2.6.0"
 /// `@modelcontextprotocol/ext-apps`, whose host helpers and schemas check the MCP Apps metadata.
@@ -126,15 +126,15 @@ await client.close();
 
 @timeout(ms: 900000)
 test "interop: the TypeScript SDK client talks to this server on both revisions" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         if !testcontainers.should_run()? { return }
         ensure_ts_image()?
-        let listener = mcp.listen_local(0)?
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let url = "http://localhost:${port}/mcp"
         let runs = scope {
-            let server = fork { mcp.serve_http(mcp.conformance.server(), mcp.HttpConfig { workers: 4 }, listener) }
+            let server = fork { mcpx.serve_http(mcpx.conformance.server(), mcpx.HttpConfig { workers: 4 }, listener) }
             defer std.tasks.Task.cancel(move server)
             let modern = testcontainers.with_container(ts_spec(TS_CLIENT, [url.clone(), "auto"], .Started)) { c => (c.wait(120_000)?, c.logs()?) }?
             let legacy = testcontainers.with_container(ts_spec(TS_CLIENT, [url.clone(), "legacy"], .Started)) { c => (c.wait(120_000)?, c.logs()?) }?
@@ -153,23 +153,23 @@ test "interop: the TypeScript SDK client talks to this server on both revisions"
 }
 
 /// What this client sees of the TypeScript server, one line per step.
-priv fn ts_session(url: str, preferred: str) -> Vec<str> needs { mcp.ClientIo } fails { mcp.ClientError } {
-    let c = mcp.Client.connect(mcp.ClientConfig { url: url.clone(), preferred: preferred.clone(), capabilities: "{\"elicitation\":{}}" })?
+priv fn ts_session(url: str, preferred: mcp.Version) -> Vec<str> needs { mcpx.ClientIo } fails { mcpx.ClientError } {
+    let c = mcpx.Client.connect(mcpx.ClientConfig { url: url.clone(), preferred, capabilities: "{\"elicitation\":{}}" })?
     defer c.close()
     let out: Vec<str> = ["version ${c.version}"]
     let names = c.list_tools()?.map { t => t.name.clone() }
     out.push("tools ${std.text.join(names, ",")}")
-    out.push("add ${mcp.content_text(c.call_tool("add", std.json.Value.parse("{\"a\":2,\"b\":3}") ?? std.json.Value.Null)?)}")
-    if c.is_modern() { out.push("who ${mcp.content_text(c.call_tool("who", std.json.Value.Null)?)}") }
+    out.push("add ${mcpx.content_text(c.call_tool("add", std.json.Value.parse("{\"a\":2,\"b\":3}") ?? std.json.Value.Null)?)}")
+    if c.is_modern() { out.push("who ${mcpx.content_text(c.call_tool("who", std.json.Value.Null)?)}") }
     let res = c.read_resource("test://greeting")?
     out.push("resource ${res.get_cloned(0).map { move r => r.text ?? "" } ?? ""}")
     let args: Map<str, str> = Map.new()
     args.insert("name", "Ada")
     let prompt = c.get_prompt("welcome", args)?
-    out.push("prompt ${std.json.encode(prompt.messages.get_cloned(0).map { move m => m.content } ?? mcp.text(""))}")
+    out.push("prompt ${std.json.encode(prompt.messages.get_cloned(0).map { move m => m.content } ?? mcpx.text(""))}")
     let skills = c.list_skills()?
     out.push("skills ${std.text.join(skills.map { e => e.name() }, ",")}")
-    let entry = skills.get_cloned(0) ?? fail mcp.ClientError.Protocol { detail: "no skills" }
+    let entry = skills.get_cloned(0) ?? fail mcpx.ClientError.Protocol { detail: "no skills" }
     let text = c.load_skill(entry)?
     out.push("loaded ${text.contains("Use the templates.")}")
     let invoice = std.text.from_utf8(c.read_skill_file(entry, "skill://pdf-processing/templates/invoice.md")?) ?? ""
@@ -184,14 +184,14 @@ test "interop: this client drives the TypeScript SDK's server on both revisions"
     provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live } {
         if !testcontainers.should_run()? { return }
         ensure_ts_image()?
-        let probe = mcp.listen_local(0)?
+        let probe = mcpx.listen_local(0)?
         let port = std.sys.Net.local_port(probe) ?? 0
         std.sys.Net.close_quiet(move probe)
         assert port > 0
         let url = "http://127.0.0.1:${port}/mcp"
         let seen = testcontainers.with_container(ts_spec(TS_SERVER, ["${port}"], .Log { text: "listening on" })) { _ =>
-            provide { mcp.client_tests.Answers, http.TlsNone, http.DnsLookup } {
-                try { (ts_session(url, mcp.MODERN_VERSION)?, ts_session(url, "2025-11-25")?) }
+            provide { mcpx.client_tests.Answers, http.TlsNone, http.DnsLookup } {
+                try { (ts_session(url, .V2026_07_28)?, ts_session(url, .V2025_11_25)?) }
             }
         }?
         let (modern, legacy) = match seen {
@@ -215,15 +215,15 @@ test "interop: this client drives the TypeScript SDK's server on both revisions"
 
 @timeout(ms: 900000)
 test "interop: the TypeScript SDK's skills client verifies this server's skills on both revisions" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.None } {
         if !testcontainers.should_run()? { return }
         ensure_ts_image()?
-        let listener = mcp.listen_local(0)?
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let url = "http://localhost:${port}/mcp"
         let runs = scope {
-            let server = fork { mcp.serve_http(mcp.conformance.server(), mcp.HttpConfig { workers: 4 }, listener) }
+            let server = fork { mcpx.serve_http(mcpx.conformance.server(), mcpx.HttpConfig { workers: 4 }, listener) }
             defer std.tasks.Task.cancel(move server)
             let modern = testcontainers.with_container(ts_spec(TS_SKILLS_CLIENT, [url.clone(), "auto"], .Started)) { c => (c.wait(120_000)?, c.logs()?) }?
             let legacy = testcontainers.with_container(ts_spec(TS_SKILLS_CLIENT, [url.clone(), "legacy"], .Started)) { c => (c.wait(120_000)?, c.logs()?) }?
@@ -268,15 +268,15 @@ await client.close();
 
 @timeout(ms: 900000)
 test "interop: an MCP Apps host built on the TypeScript SDK reads this server's views" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.apps_tests.Tools, mcp.apps_tests.Views, mcp.Prompts.None, mcp.Completions.None, mcp.Events.None, mcp.Webhooks.None } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.apps_tests.Tools, mcpx.apps_tests.Views, mcpx.Prompts.None, mcpx.Completions.None, mcpx.Events.None, mcpx.Webhooks.None } {
         if !testcontainers.should_run()? { return }
         ensure_ts_image()?
-        let listener = mcp.listen_local(0)?
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let url = "http://localhost:${port}/mcp"
         let runs = scope {
-            let server = fork { mcp.serve_http(mcp.apps_tests.server(), mcp.HttpConfig { workers: 4 }, listener) }
+            let server = fork { mcpx.serve_http(mcpx.apps_tests.server(), mcpx.HttpConfig { workers: 4 }, listener) }
             defer std.tasks.Task.cancel(move server)
             let modern = testcontainers.with_container(ts_spec(TS_APPS_HOST, [url.clone(), "auto"], .Started)) { c => (c.wait(120_000)?, c.logs()?) }?
             let legacy = testcontainers.with_container(ts_spec(TS_APPS_HOST, [url.clone(), "legacy"], .Started)) { c => (c.wait(120_000)?, c.logs()?) }?
@@ -354,15 +354,15 @@ process.exit(0);
 
 @timeout(ms: 900000)
 test "interop: the TypeScript SDK's Events client follows this server by poll, push and webhook" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcp.Sessions.Memory, mcp.conformance.Fixtures, mcp.Webhooks.Memory(mcp.WebhookConfig { anonymous: true, allow_http: true, allow_private: true, retry_delays_ms: [500, 1_000] }), std.Log.Null } {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, testcontainers.Engine.Live, mcpx.Sessions.Memory, mcpx.conformance.Fixtures, mcpx.Webhooks.Memory(mcpx.WebhookConfig { anonymous: true, allow_http: true, allow_private: true, retry_delays_ms: [500, 1_000] }), std.Log.Null } {
         if !testcontainers.should_run()? { return }
         ensure_ts_image()?
-        let listener = mcp.listen_local(0)?
+        let listener = mcpx.listen_local(0)?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
         let url = "http://localhost:${port}/mcp"
         let run = scope {
-            let server = fork { mcp.serve_http(mcp.conformance.server(), mcp.HttpConfig { workers: 4 }, listener) }
+            let server = fork { mcpx.serve_http(mcpx.conformance.server(), mcpx.HttpConfig { workers: 4 }, listener) }
             defer std.tasks.Task.cancel(move server)
             testcontainers.with_container(ts_spec(TS_EVENTS_CLIENT, [url.clone()], .Started)) { c => (c.wait(180_000)?, c.logs()?) }?
         }

@@ -1,74 +1,67 @@
 /// What a handler can do while it answers a request: log, report progress, and ask the client
-/// to sample an LLM or to elicit input from the user. Each takes the handler's `mcp.Ctx`.
-namespace mcp
+/// to sample an LLM or to elicit input from the user. Each takes the handler's `mcpx.Ctx`.
+namespace mcpx
 
-/// How long `mcp.request` waits for the client by default.
-pub const mcp.DEFAULT_REQUEST_TIMEOUT_MS: u64 = 60_000
-
-/// A JSON-RPC notification as JSON text; `params` is JSON text.
-pub fn mcp.notification(method: str, params: str) -> str {
-    "{\"jsonrpc\":\"2.0\",\"method\":${std.json.encode(method)},\"params\":${params}}"
-}
+/// How long `mcpx.request` waits for the client by default.
+pub const mcpx.DEFAULT_REQUEST_TIMEOUT_MS: u64 = 60_000
 
 /// Sends a `notifications/message` log entry to the client, unless the session's level (set by
 /// `logging/setLevel`) is above `level`.
 ///
 /// On 2026-07-28 the level comes from the request's `_meta.io.modelcontextprotocol/logLevel`,
 /// and a request without one gets no log messages.
-pub fn mcp.log(ctx: mcp.Ctx, level: mcp.LogLevel, message: str) needs { mcp.Sessions } {
+pub fn mcpx.log(ctx: mcpx.Ctx, level: mcp.LogLevel, message: str) needs { mcpx.Sessions } {
     let min = if ctx.modern {
         if ctx.log_level.is_empty() { return }
-        std.json.decode<mcp.LogLevel>(std.json.encode(ctx.log_level)) ?? mcp.LogLevel.Emergency
+        mcp.LogLevel.parse(ctx.log_level) ?? mcp.LogLevel.Emergency
     } else {
-        mcp.Sessions.log_level(ctx.session)
+        mcpx.Sessions.log_level(ctx.session)
     }
-    if level.rank() < min.rank() { return }
-    let params = "{\"level\":${std.json.encode(level)},\"data\":${std.json.encode(message)}}"
-    let _ = mcp.Sessions.emit(ctx.stream, mcp.notification("notifications/message", params))
+    if level < min { return }
+    let params = "{\"level\":\"${level.to_str()}\",\"data\":${std.json.encode(message)}}"
+    let _ = mcpx.Sessions.emit(ctx.stream, mcpx.notification("notifications/message", params))
 }
 
 /// Sends `notifications/progress` when the client asked for progress (a `progressToken`);
 /// otherwise does nothing. `total` of `0` leaves it out.
-pub fn mcp.progress(ctx: mcp.Ctx, progress: u64, total: u64, message: str) needs { mcp.Sessions } {
+pub fn mcpx.progress(ctx: mcpx.Ctx, progress: u64, total: u64, message: str) needs { mcpx.Sessions } {
     if ctx.progress_token.is_empty() { return }
     let params = "{\"progressToken\":${ctx.progress_token},\"progress\":${progress}"
     if total > 0 { params.push(",\"total\":${total}") }
     if !message.is_empty() { params.push(",\"message\":${std.json.encode(message)}") }
     params.push("}")
-    let _ = mcp.Sessions.emit(ctx.stream, mcp.notification("notifications/progress", params))
+    let _ = mcpx.Sessions.emit(ctx.stream, mcpx.notification("notifications/progress", params))
 }
 
 /// Whether the client declared capability `name` (such as `"sampling"`) at `initialize`.
-pub fn mcp.client_has(ctx: mcp.Ctx, name: str) -> bool needs { mcp.Sessions } {
-    let caps = if ctx.modern { ctx.client_capabilities.clone() } else { mcp.Sessions.client_capabilities(ctx.session) }
+pub fn mcpx.client_has(ctx: mcpx.Ctx, name: str) -> bool needs { mcpx.Sessions } {
+    let caps = if ctx.modern { ctx.client_capabilities.clone() } else { mcpx.Sessions.client_capabilities(ctx.session) }
     let v = std.json.Value.parse(caps) ?? std.json.Value.Null
     v.get_view(name).is_some()
 }
 
 /// Sends request `method` with `params` (JSON text) to the client and waits up to `timeout_ms`
 /// for its result. Fails with the client's error, or `INTERNAL_ERROR` on a timeout.
-pub fn mcp.request(ctx: mcp.Ctx, method: str, params: str, timeout_ms: u64) -> std.json.Value needs { mcp.Sessions, std.sys.Clock } fails { mcp.RpcError } {
-    let n = mcp.Sessions.next_request_id(ctx.session)
-    let message = "{\"jsonrpc\":\"2.0\",\"id\":${n},\"method\":${std.json.encode(method)},\"params\":${params}}"
-    if mcp.Sessions.emit(ctx.stream, message) == 0 {
-        fail mcp.RpcError { code: mcp.INTERNAL_ERROR, message: "the request's stream is gone" }
+pub fn mcpx.request(ctx: mcpx.Ctx, method: str, params: str, timeout_ms: u64) -> std.json.Value needs { mcpx.Sessions, std.sys.Clock } fails { jsonrpc.RpcError } {
+    let n = mcpx.Sessions.next_request_id(ctx.session)
+    let message = mcpx.request_message(n, method, params)?
+    if mcpx.Sessions.emit(ctx.stream, message) == 0 {
+        fail jsonrpc.RpcError.internal_error("the request's stream is gone")
     }
     let deadline = std.sys.Clock.now() + timeout_ms * 1_000_000
     loop {
-        if mcp.Sessions.take_response(ctx.session, "${n}") is .Some(text) {
+        if mcpx.Sessions.take_response(ctx.session, "${n}") is .Some(text) {
             let reply = std.json.Value.parse(text) ?? std.json.Value.Null
             if reply.get_view("error") is .Some(err) {
-                let code = (err.get_view("code") ?? std.json.Value.Null).as_i64() ?? mcp.INTERNAL_ERROR
-                let msg = (err.get_view("message") ?? std.json.Value.Null).as_str() ?? ""
-                fail mcp.RpcError { code, message: msg }
+                fail mcpx.error_of(err)
             }
             return reply.get("result") ?? std.json.Value.Null
         }
-        if mcp.cancelled(ctx) {
-            fail mcp.RpcError { code: mcp.INTERNAL_ERROR, message: "the request was cancelled" }
+        if mcpx.cancelled(ctx) {
+            fail jsonrpc.RpcError.internal_error("the request was cancelled")
         }
         if std.sys.Clock.now() >= deadline {
-            fail mcp.RpcError { code: mcp.INTERNAL_ERROR, message: "no response to ${method} within ${timeout_ms} ms" }
+            fail jsonrpc.RpcError.internal_error("no response to ${method} within ${timeout_ms} ms")
         }
         std.sys.Clock.sleep(std.time.millis(5))
     }
@@ -76,15 +69,15 @@ pub fn mcp.request(ctx: mcp.Ctx, method: str, params: str, timeout_ms: u64) -> s
 
 /// Asks the client to sample an LLM with one user message, and returns the reply's text.
 /// On 2025-11-25, fails `ToolError` when the client can't sample; on 2026-07-28 this is input
-/// under the key `"sampling"` (see `mcp.ask`).
-pub fn mcp.sample_text(ctx: mcp.Ctx, prompt: str, max_tokens: u64) -> str needs { mcp.Sessions, std.sys.Clock } fails { mcp.ToolError, mcp.RpcError } {
-    if !ctx.modern && !mcp.client_has(ctx, "sampling") { fail mcp.ToolError { message: "the client doesn't support sampling" } }
-    let answer = mcp.ask(ctx, "sampling", .Sample { prompt: prompt.clone(), max_tokens })?
-    mcp.sampled_text(answer)
+/// under the key `"sampling"` (see `mcpx.ask`).
+pub fn mcpx.sample_text(ctx: mcpx.Ctx, prompt: str, max_tokens: u64) -> str needs { mcpx.Sessions, std.sys.Clock } fails { mcpx.ToolError, jsonrpc.RpcError } {
+    if !ctx.modern && !mcpx.client_has(ctx, "sampling") { fail mcpx.ToolError { message: "the client doesn't support sampling" } }
+    let answer = mcpx.ask(ctx, "sampling", .Sample { prompt: prompt.clone(), max_tokens })?
+    mcpx.sampled_text(answer)
 }
 
 /// What the user did with an elicitation.
-pub struct mcp.Elicited {
+pub struct mcpx.Elicited {
     /// `"accept"`, `"decline"` or `"cancel"`.
     pub action: str
     /// The submitted object when `action` is `"accept"`, else `Null`.
@@ -93,20 +86,20 @@ pub struct mcp.Elicited {
 
 /// Asks the client to show `message` and collect an object matching `schema` (JSON text, a
 /// flat object schema) from the user. On 2025-11-25, fails `ToolError` when the client can't
-/// elicit; on 2026-07-28 this is input under the key `"elicitation"` (see `mcp.ask`).
-pub fn mcp.elicit(ctx: mcp.Ctx, message: str, schema: str) -> mcp.Elicited needs { mcp.Sessions, std.sys.Clock } fails { mcp.ToolError, mcp.RpcError } {
-    if !ctx.modern && !mcp.client_has(ctx, "elicitation") { fail mcp.ToolError { message: "the client doesn't support elicitation" } }
-    let answer = mcp.ask(ctx, "elicitation", .Elicit { message: message.clone(), schema: schema.clone() })?
-    mcp.elicited(answer)
+/// elicit; on 2026-07-28 this is input under the key `"elicitation"` (see `mcpx.ask`).
+pub fn mcpx.elicit(ctx: mcpx.Ctx, message: str, schema: str) -> mcpx.Elicited needs { mcpx.Sessions, std.sys.Clock } fails { mcpx.ToolError, jsonrpc.RpcError } {
+    if !ctx.modern && !mcpx.client_has(ctx, "elicitation") { fail mcpx.ToolError { message: "the client doesn't support elicitation" } }
+    let answer = mcpx.ask(ctx, "elicitation", .Elicit { message: message.clone(), schema: schema.clone() })?
+    mcpx.elicited(answer)
 }
 
 /// The content of an accepted elicitation, decoded as `T` (whose `T.elicit_schema()` asked
 /// for it), or `None` when the user declined or cancelled. Fails `INVALID_PARAMS` when the
 /// content doesn't decode as `T`.
-pub fn mcp.accepted<T: std.Json>(e: mcp.Elicited) -> Option<T> fails { mcp.RpcError } {
+pub fn mcpx.accepted<T: std.Json>(e: mcpx.Elicited) -> Option<T> fails { jsonrpc.RpcError } {
     if e.action != "accept" { return .None }
     let decoded = std.json.decode<T>(e.content.encode()) catch {
-        b => fail mcp.RpcError.invalid_params("the elicitation's answer doesn't fit its schema: ${b.format()}"),
+        b => fail jsonrpc.RpcError.invalid_params("the elicitation's answer doesn't fit its schema: ${b.format()}"),
     }
     .Some(decoded)
 }
@@ -116,61 +109,61 @@ pub fn mcp.accepted<T: std.Json>(e: mcp.Elicited) -> Option<T> fails { mcp.RpcEr
 ///
 /// A task is cancelled by `tasks/cancel`. Otherwise, on 2025-11-25 and on stdio the client
 /// sends `notifications/cancelled`; on 2026-07-28 Streamable HTTP it closes the connection.
-pub fn mcp.cancelled(ctx: mcp.Ctx) -> bool needs { mcp.Sessions } {
+pub fn mcpx.cancelled(ctx: mcpx.Ctx) -> bool needs { mcpx.Sessions } {
     if !ctx.task_id.is_empty() {
-        return match mcp.Sessions.task_get(ctx.task_id) {
+        return match mcpx.Sessions.task_get(ctx.task_id) {
             .Some(t) => t.status == "cancelled",
             .None => true,
         }
     }
-    if ctx.modern && ctx.stream > 0 && mcp.Sessions.peer_gone(ctx.stream) { return true }
-    mcp.Sessions.is_cancelled(ctx.session, ctx.request_id)
+    if ctx.modern && ctx.stream > 0 && mcpx.Sessions.peer_gone(ctx.stream) { return true }
+    mcpx.Sessions.is_cancelled(ctx.session, ctx.request_id)
 }
 
 /// Closes the HTTP connection carrying the request's stream without ending the stream (SEP-1699
 /// polling). The client reconnects with `Last-Event-ID` and gets the rest, response included.
-pub fn mcp.close_connection(ctx: mcp.Ctx) needs { mcp.Sessions } {
-    mcp.Sessions.detach(ctx.stream)
+pub fn mcpx.close_connection(ctx: mcpx.Ctx) needs { mcpx.Sessions } {
+    mcpx.Sessions.detach(ctx.stream)
 }
 
 /// Tells clients that `change` happened: 2025-11-25 sessions on their standalone `GET` stream
 /// (resource updates only to sessions subscribed to the URI), and 2026-07-28 clients on each
 /// `subscriptions/listen` stream that opted in, tagged with its subscription id.
-pub fn mcp.notify_change(change: mcp.Change) needs { mcp.Sessions } {
+pub fn mcpx.notify_change(change: mcpx.Change) needs { mcpx.Sessions } {
     let (method, params) = match change {
         .ToolsList => ("notifications/tools/list_changed", ""),
         .PromptsList => ("notifications/prompts/list_changed", ""),
         .ResourcesList => ("notifications/resources/list_changed", ""),
         .Resource(uri) => ("notifications/resources/updated", "\"uri\":${std.json.encode(uri)}"),
         .Task(id) => {
-            let fields = match mcp.Sessions.task_get(id) {
-                .Some(t) => mcp.task_fields(t),
+            let fields = match mcpx.Sessions.task_get(id) {
+                .Some(t) => mcpx.task_fields(t),
                 .None => "\"taskId\":${std.json.encode(id)}",
             }
             ("notifications/tasks", fields)
         },
     }
-    let legacy = mcp.notification(method, "{${params}}")
+    let legacy = mcpx.notification(method, "{${params}}")
     match change {
         .Resource(uri) => {
-            for session in mcp.Sessions.subscribers(uri) {
-                let stream = mcp.Sessions.standalone(session)
-                if stream > 0 { let _ = mcp.Sessions.emit(stream, legacy) }
+            for session in mcpx.Sessions.subscribers(uri) {
+                let stream = mcpx.Sessions.standalone(session)
+                if stream > 0 { let _ = mcpx.Sessions.emit(stream, legacy) }
             }
         },
         .Task(_) => (),
         _ => {
-            for stream in mcp.Sessions.standalone_streams() { let _ = mcp.Sessions.emit(stream, legacy) }
+            for stream in mcpx.Sessions.standalone_streams() { let _ = mcpx.Sessions.emit(stream, legacy) }
         },
     }
     let sep = if params.is_empty() { "" } else { "," }
-    for (stream, sub) in mcp.Sessions.listeners_for(change) {
+    for (stream, sub) in mcpx.Sessions.listeners_for(change) {
         let tagged = "{${params}${sep}\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":${sub}}}"
-        let _ = mcp.Sessions.emit(stream, mcp.notification(method, tagged))
+        let _ = mcpx.Sessions.emit(stream, mcpx.notification(method, tagged))
     }
 }
 
 /// `notify_change(.Resource(uri))`: the resource at `uri` changed.
-pub fn mcp.resource_updated(uri: str) needs { mcp.Sessions } {
-    mcp.notify_change(.Resource(uri.clone()))
+pub fn mcpx.resource_updated(uri: str) needs { mcpx.Sessions } {
+    mcpx.notify_change(.Resource(uri.clone()))
 }
